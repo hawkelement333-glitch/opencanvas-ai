@@ -27,7 +27,9 @@ FINAL = PARENT / scope.PACKAGE_ID
 CENTI_MILL = Decimal("0.0001")
 
 
-def costing(out: Path, retail_path: Path, remaining: dict) -> dict:
+def costing(out: Path, retail_path: Path, remaining: dict, *, previous: Path = PREVIOUS,
+            prior_ceiling: Decimal = Decimal("686.44"), prior_cleanup: str = scope.CLEANUP,
+            prior_review: str = scope.PREDECESSOR) -> dict:
     retail = read(retail_path)
     rows, footprint = price_footprint(retail, read(REGIONAL), datetime.now(UTC))
     pg = sum(Decimal(r["costUsd"]) for r in rows if r["meter"] in {"pgVcore", "pgStorage", "pgBackup"})
@@ -37,7 +39,7 @@ def costing(out: Path, retail_path: Path, remaining: dict) -> dict:
     embedding = 160_000_000 * Decimal("0.02") / 1_000_000
     forecast = footprint + restore + text + embedding
     conservative = forecast * Decimal("1.25")
-    prior = Decimal(str(read(PREVIOUS / "review-package.json")["proposedCumulativeCeilingUsd"]))
+    prior = Decimal(str(read(previous / "review-package.json")["proposedCumulativeCeilingUsd"]))
     ceiling = Decimal("56.51")
     reserve = prior - Decimal("350.89")
     totals = {"estimatedAzureCoreFootprintUsd": footprint, "estimatedIsolatedRestoreAddonUsd": restore,
@@ -47,7 +49,7 @@ def costing(out: Path, retail_path: Path, remaining: dict) -> dict:
               "proposedCumulativeCeilingUsd": prior + ceiling}
     if (any(Decimal(remaining["pricing"][key]) != value for key, value in totals.items())
             or remaining["pricing"]["pricingReceiptSha256"] != file_hash(retail_path)
-            or prior != Decimal("686.44") or conservative > ceiling):
+            or prior != prior_ceiling or conservative > ceiling):
         raise CampaignError("the complete footprint and funding reconciliation need fresh review")
     budget = {"forecastUsd": float(forecast), "priorAttemptReserveUsd": float(reserve),
               "combinedCeilingUsd": float(reserve + ceiling), "proposedCumulativeCeilingUsd": float(prior + ceiling),
@@ -63,7 +65,7 @@ def costing(out: Path, retail_path: Path, remaining: dict) -> dict:
         "embeddingTokens": 160000000, "embeddingUsdPerMillion": "0.02", "sourceUrls": remaining["pricing"]["referenceUrls"],
     })
     prior_cost = {"priorAuthorizedCumulativeUsd": str(prior), "billing": "unsettled", "actualChargesUsd": None,
-                  "priorCleanupTerminalSha256": scope.CLEANUP, "priorReviewSha256": scope.PREDECESSOR}
+                  "priorCleanupTerminalSha256": prior_cleanup, "priorReviewSha256": prior_review}
     write_json(out / "prior-cost-reconciliation.json", prior_cost)
     write_json(out / "cost-reconciliation.json", prior_cost | {
         "currentRetailSha256": meter_hash, "newSpendingAuthorized": False, "priorReserveUsd": str(reserve),

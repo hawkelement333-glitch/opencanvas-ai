@@ -14,6 +14,11 @@ from infra.milestone_7_8.pilot_validation import (
 )
 
 PACKAGE_ID = "private-staging-v6"
+V7_ID = "private-staging-v7"
+V7_BOUND = ".runtime/milestone_7_8/psv7"
+V7_PREDECESSOR = "7d37d0b2f1a748c0467877148bdbec06b7098c5b39512da580883bff49ceccb1"
+V7_CLEANUP = "399ddbfa3cdd5ae6aff03c0eb49ce5f77fb05eb7003ff8c6b8d2daefee87fa8b"
+V7_MONITORING = "142f1eeb8068d4e8105f752f7ac1a64796f5dea678e2c4ff3c015f73af04fdda"
 BOUND = ".runtime/milestone_7_8/psv6"
 PREDECESSOR = "e8c548adf697d66f63e4a5d70690988d2771f759239f5c53f35b8388ad4fdbbc"
 V5_ID = "private-staging-v5"
@@ -63,6 +68,7 @@ def validate_package(package: Path, review: dict) -> None:
     index = read(package / "index-bindings.json")
     package_id = review.get("packageId")
     expected = {
+        V7_ID: (V7_ID, V7_BOUND, V7_PREDECESSOR, V7_CLEANUP),
         PACKAGE_ID: (PACKAGE_ID, BOUND, PREDECESSOR, CLEANUP),
         V5_ID: (V5_ID, V5_BOUND, V5_PREDECESSOR, V4_CLEANUP),
         V4_ID: (V4_ID, V4_BOUND, V4_PREDECESSOR, V3_CLEANUP),
@@ -87,18 +93,21 @@ def validate_package(package: Path, review: dict) -> None:
         or review.get("modelAttemptsIncludingRetries") != 200 or review.get("embeddingTokens") != 160_000_000
     ):
         raise CampaignError("consolidated scope, accounts or Core dependencies differ")
-    if package_id in (V5_ID, PACKAGE_ID):
+    if package_id in (V5_ID, PACKAGE_ID, V7_ID):
         metric_query = package / "queries/production-signals.kql"
-        current = package_id == PACKAGE_ID
+        current = package_id != V5_ID
+        monitoring = {V7_ID: V7_MONITORING, PACKAGE_ID: LAST_MONITORING, V5_ID: V4_MONITORING}[package_id]
         projection = METRIC_VALUE_PROJECTION if current else V5_METRIC_VALUE_PROJECTION
         if (plan.get("verifyWorkerQueryBeforeUpload") is not True or index.get("verifyWorkerQueryBeforeUpload") is not True
                 or file_hash(package / "prior-cleanup.json") != expected[3]
-                or file_hash(package / "prior-monitoring.json") != (LAST_MONITORING if current else V4_MONITORING)
+                or file_hash(package / "prior-monitoring.json") != monitoring
                 or not metric_query.read_text(encoding="utf-8").rstrip().endswith(projection)
                 or plan["queryFiles"].get("production-signals") != file_hash(metric_query)
                 or manifest["compiledTemplateSha256"] != file_hash(package / "compiled/pilot.json")):
             raise CampaignError("predecessor evidence, scanner template or exact metric query differs")
-        if current:
+        if package_id == V7_ID:
+            validate_gateway_replay(package, metric_query, plan, index)
+        elif current:
             rehearsal = read(package / "local-engine-proof.json")
             if (any(p.get("requireNativeMetricReadiness") is not True for p in (plan, index))
                     or rehearsal.get("querySha256") != file_hash(metric_query)
@@ -139,6 +148,25 @@ def validate_package(package: Path, review: dict) -> None:
             or provider["noProviderAuthenticationPerformed"] is not True
             or not data.get("openai-api-key") or data["openai-api-key"] == "unused-no-model-credential"):
         raise CampaignError("two Core and four conditional capacity identities must be available")
+
+
+def validate_gateway_replay(package: Path, query: Path, plan: dict, index: dict) -> None:
+    import hashlib
+
+    proof = package / "local-engine-proof.json"
+    data = read(proof)
+    previous_release = "rc-c1d0bb1b919c"
+    new_release = plan["release"]
+    body = query.read_bytes()
+    if (any(p.get("requireNativeMetricReadiness") is not True or p.get("requireGatewayMetricEncoding") is not True
+            for p in (plan, index))
+            or not re.fullmatch(r"rc-[0-9a-f]{12}", new_release) or new_release == previous_release
+            or new_release.encode() not in body or previous_release.encode() in body
+            or file_hash(proof) != "f83c4e9e71e64990403f357d9b268709dcf04a54cd3ec0545d4f520f40243410"
+            or hashlib.sha256(body.replace(new_release.encode(), previous_release.encode())).hexdigest() != data["querySha256"]
+            or data["localExactGatewaySignalIds"] != 649 or data["gatewayEncodedRows"] != 280
+            or data["tamperingRejected"] != 3 or data["managedRowsReclassified"] != 0):
+        raise CampaignError("V7 gateway encoding, release filter or local source replay differs")
 
 
 def accepted_export(run: Path, plan: dict, operation: str) -> tuple[Path, dict]:
@@ -215,7 +243,7 @@ def guard_dispatch(package: Path, arguments: list[str], inputs: dict[str, str]) 
     run = package.parent / ("run-" + file_hash(review)[:8])
     if (run / "stop-proof-intent.json").exists():
         raise CampaignError("proof has stopped")
-    if operation in {"account", "core"} and read(review).get("packageId") == PACKAGE_ID:
+    if operation in {"account", "core"} and read(review).get("packageId") in (PACKAGE_ID, V7_ID):
         from infra.milestone_7_8.pilot.native_metric_readiness import require_accepted
 
         require_accepted(package, run)

@@ -1,14 +1,14 @@
 # Milestone 7.8 consolidated private staging
 
-One approval covers one isolated deployment in Canada Central with the bound Redis service in East US. Use the retained API and signed frontend archives. The staging exception covers the six specified OpenSSL findings until verified teardown or +13h, whichever comes first. Use synthetic data and the sealed private registry and VPN route.
+V7 requires separate approval for one isolated deployment in Canada Central with the bound Redis service in East US. Both patched archives require verified local signatures on their release bindings, build provenance and combined endorsement. Their November 28 Scout scans found zero Critical or High findings. The private-staging policy binds both all-severity reports and Debian's package-level assessment of 14 open glibc and 14 open OpenSSL advisories. It expires at verified teardown or +13h, whichever comes first. Use synthetic data and the sealed private registry and VPN route.
 
 ## Start and native admission
 
 Set the package and the live runtime once from the repository root.
 
 ```powershell
-$package = ".runtime/milestone_7_8/full-closure-prerequisites/private-staging-v6"
-$bound = ".runtime/milestone_7_8/psv6"
+$package = ".runtime/milestone_7_8/full-closure-prerequisites/private-staging-v7"
+$bound = ".runtime/milestone_7_8/psv7"
 $py = ".venv/Scripts/python.exe"
 ```
 

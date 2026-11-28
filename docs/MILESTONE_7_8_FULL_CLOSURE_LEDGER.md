@@ -284,6 +284,12 @@ Fresh scans of API `sha256:ad34cffad86b212a9a37fb5034cf9bef25766473aee4caea92ba4
 
 The final successor image selection and its staging-only exception require an owner decision. A rebuilt frontend requires a fresh endorsement. The proposed footprint is $40.0821, with a $56.51 execution ceiling and $799.46 cumulative ceiling including all prior exposure. The package is in local preparation. The next deployment requires separate spending approval.
 
+### November 28 local V7 image qualification
+
+The API and frontend images from `a6af4d17ff2dfdd23ff77f412ce90be742586d93` both contain `libc6` and `libc-bin` at `2.41-12+deb13u5`. Against the same November 28 Scout data, both previous image indices returned the two glibc High findings and both rebuilt indices cleared them. The rebuilt API has two Medium, 27 Low and two unspecified findings. The frontend has one Medium, 27 Low and two unspecified. Both have zero Critical and zero High. Debian records 14 open glibc and 14 open OpenSSL advisories for the installed source packages. Seven glibc advisories also appear in Scout. [Debian glibc](https://security-tracker.debian.org/tracker/source-package/glibc) · [Debian OpenSSL](https://security-tracker.debian.org/tracker/source-package/openssl)
+
+The isolated patched API preserved the signal ID and exact value for each of the three V6 regression inputs. The patched frontend served HTTP 200 with its runtime API binding. The five detached local signatures gate the V7 review. The estimated cost of a future separately approved run is $40.0821. The proposed execution ceiling is $56.51 and the cumulative ceiling is $799.46, including $742.95 in prior authorized exposure.
+
 ## Final local checkpoint additions
 
 The managed probe now preserves actual production telemetry context across

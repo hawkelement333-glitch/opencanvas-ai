@@ -208,6 +208,7 @@ def validate_review(package: Path, approval: dict) -> dict:
                 "m78-private-synthetic-staging-exception-v4": Decimal("573.42"),
                 "m78-private-synthetic-staging-exception-v5": Decimal("629.93"),
                 "m78-private-synthetic-staging-exception-v6": Decimal("686.44"),
+                "m78-private-synthetic-staging-exception-v7": Decimal("742.95"),
             }
             if exception_schema in prior_by_exception:
                 # Preserve the entire previous ceiling while the ledger is unsettled.
@@ -273,10 +274,14 @@ def validate_review(package: Path, approval: dict) -> dict:
                     from infra.milestone_7_8.pilot.consolidated import OPERATOR_FILES
 
                     expected_sources.update(OPERATOR_FILES)
-                if staging_exception.get("schema") == "m78-private-synthetic-staging-exception-v6":
+                if staging_exception.get("schema") in {
+                    "m78-private-synthetic-staging-exception-v6", "m78-private-synthetic-staging-exception-v7",
+                }:
                     from infra.milestone_7_8.pilot.consolidated import V6_OPERATOR_FILES
 
                     expected_sources.update(V6_OPERATOR_FILES)
+                if staging_exception.get("schema") == "m78-private-synthetic-staging-exception-v7":
+                    expected_sources.add("infra/milestone_7_8/pilot/v7_release.py")
                 validate_staging_admission(package, review, approval)
         if (
             review["schema"] != SIGNUP_REVIEW_SCHEMA

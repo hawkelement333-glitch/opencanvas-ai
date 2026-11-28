@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from infra.milestone_7_8.campaign import CampaignError
-from infra.milestone_7_8.pilot import consolidated
+from infra.milestone_7_8.pilot import consolidated, v7_release
 from infra.milestone_7_8.pilot.telemetry_first import RELEASE_KEY_SHA256
 from infra.milestone_7_8.pilot_cleanup import file_hash, read
 from infra.milestone_7_8.pilot_validation import CORE_DIAGNOSTIC_SCOPE, SCANNER_OBSERVATION
@@ -83,6 +83,17 @@ METRIC_READBACK_POLICY = {
     "supersedesExpiredReview": consolidated.PREDECESSOR,
 }
 
+SIGNED_RELEASE_POLICY = {
+    **METRIC_READBACK_POLICY,
+    "schema": "m78-private-synthetic-staging-exception-v7",
+    "supersedesExpiredReview": consolidated.V7_PREDECESSOR,
+    "apiDigest": v7_release.DIGESTS["api"], "frontendDigest": v7_release.DIGESTS["frontend"],
+    "apiSignature": "verified-key-only-endorsement", "frontendSignature": "verified-key-only-endorsement",
+    "correctedApiSarifSha256": v7_release.HIGH_SCAN, "frontendSarifSha256": v7_release.HIGH_SCAN,
+    "allSeveritySarifSha256": v7_release.ALL_SCANS, "highCves": [],
+    "debianInstalledAssessmentSha256": "410358284c35e176ee1542704a881d7a6e012a1e614d5a53f0351ef083e2ab6a",
+}
+
 def validate_staging_admission(package: Path, review: dict, approval: dict) -> None:
     policy_path = package / "staging-exception.json"
     policy = review.get("stagingException")
@@ -105,7 +116,7 @@ def validate_staging_admission(package: Path, review: dict, approval: dict) -> N
     }
     if (
         policy not in (POLICY, SUCCESSOR_POLICY, CORE_POLICY, CONSOLIDATED_POLICY, QUERY_REPAIR_POLICY,
-                       METRIC_READBACK_POLICY)
+                       METRIC_READBACK_POLICY, SIGNED_RELEASE_POLICY)
         or not required <= review["files"].keys()
         or read(policy_path) != policy
         or review["files"].get(policy_path.name) != file_hash(policy_path)
@@ -116,7 +127,7 @@ def validate_staging_admission(package: Path, review: dict, approval: dict) -> N
         or review.get("operatorWindowHours", {}).get("proofStop") != 11
         or review.get("operatorWindowHours", {}).get("operatorCleanupExpiry") != 13
         or review.get("emailLimit") != 0
-        or review.get("signedReleaseSourceCheckpoint") is not None
+        or review.get("signedReleaseSourceCheckpoint") != (v7_release.BUILD_COMMIT if policy == SIGNED_RELEASE_POLICY else None)
         or file_hash(package / "compiled/pilot.json") != policy.get("compiledScannerTemplateSha256", TEMPLATE)
     ):
         raise CampaignError("staging exception scope or exact approval differs")
@@ -129,9 +140,10 @@ def validate_staging_admission(package: Path, review: dict, approval: dict) -> N
         or review.get("boundRuntimeDirectory") != ".runtime/milestone_7_8/psv2"
     ):
         raise CampaignError("staging successor observation or execution scope differs")
-    if policy in (CONSOLIDATED_POLICY, QUERY_REPAIR_POLICY, METRIC_READBACK_POLICY):
+    if policy in (CONSOLIDATED_POLICY, QUERY_REPAIR_POLICY, METRIC_READBACK_POLICY, SIGNED_RELEASE_POLICY):
         expected_policy = {consolidated.V4_ID: CONSOLIDATED_POLICY, consolidated.V5_ID: QUERY_REPAIR_POLICY,
-                           consolidated.PACKAGE_ID: METRIC_READBACK_POLICY}.get(review.get("packageId"))
+                           consolidated.PACKAGE_ID: METRIC_READBACK_POLICY,
+                           consolidated.V7_ID: SIGNED_RELEASE_POLICY}.get(review.get("packageId"))
         if policy != expected_policy:
             raise CampaignError("staging exception does not match this package")
         consolidated.validate_package(package, review)
@@ -160,24 +172,34 @@ def validate_staging_admission(package: Path, review: dict, approval: dict) -> N
     images = read(package / "release-bindings.json")
     api, frontend = images["api"], images["frontend"]
     signing = package / "signing"
+    image_plans = (plan, read(package / "index-bindings.json")) if policy == SIGNED_RELEASE_POLICY else (plan,)
     if (
-        (plan["imageDigest"], plan["frontendImageDigest"]) != (API, FRONTEND)
-        or (arm["apiImageDigest"]["value"], arm["frontendImageDigest"]["value"]) != (API, FRONTEND)
-        or (api["imageIndexDigest"], frontend["imageIndexDigest"]) != (API, FRONTEND)
+        any((p["imageDigest"], p["frontendImageDigest"]) != (policy["apiDigest"], policy["frontendDigest"])
+            for p in image_plans)
+        or (arm["apiImageDigest"]["value"], arm["frontendImageDigest"]["value"]) != (policy["apiDigest"], policy["frontendDigest"])
+        or (api["imageIndexDigest"], frontend["imageIndexDigest"]) != (policy["apiDigest"], policy["frontendDigest"])
         or arm["smtpHost"]["value"] != "disabled.mail.invalid"
         or any(op == "smtp" or op.startswith("password-reset-") for op in plan["enabledOperations"])
-        or api["signatureStatus"] != "unsigned"
-        or api["scanSarifSha256"] != SCAN
-        or file_hash(signing / "api/scout.sarif.json") != SCAN
+        or api["scanSarifSha256"] != policy["correctedApiSarifSha256"]
+        or file_hash(signing / "api/scout.sarif.json") != policy["correctedApiSarifSha256"]
         or file_hash(signing / "api/runtime-package-inventory.json") != api["inventorySha256"]
         or file_hash(signing / "frontend/runtime-package-inventory.json")
         != frontend["inventorySha256"]
         or read(signing / "api/release-binding.json") != api
         or read(signing / "frontend/release-binding.json") != frontend
-        or (signing / "api-release-binding.bundle.json").exists()
-        or (signing / "api-buildkit-provenance.bundle.json").exists()
     ):
-        raise CampaignError("staging image, inventory, or unsigned API evidence differs")
+        raise CampaignError("staging image or inventory differs")
+    if policy == SIGNED_RELEASE_POLICY:
+        indexed = {f"signing/{name}.bundle.json" for name in v7_release.TARGETS}
+        if (not indexed <= review["files"].keys()
+                or review["files"].get("debian-installed-assessment.json") != policy["debianInstalledAssessmentSha256"]
+                or file_hash(package / "debian-installed-assessment.json") != policy["debianInstalledAssessmentSha256"]
+                or read(signing / "retained-signature-verification-receipt.json") != v7_release.verify_signatures(signing)):
+            raise CampaignError("V7 detached signature evidence differs")
+        return
+    if (api["signatureStatus"] != "unsigned" or (signing / "api-release-binding.bundle.json").exists()
+            or (signing / "api-buildkit-provenance.bundle.json").exists()):
+        raise CampaignError("retained unsigned API evidence differs")
     verify_frontend_endorsement(signing)
 
 
@@ -202,8 +224,8 @@ def verify_frontend_endorsement(signing: Path) -> None:
             raise CampaignError("retained frontend endorsement differs")
 
 
-def validate_local_image(image: str, archive: Path, local: dict, binding: dict) -> None:
-    expected_digest = {"api": API, "frontend": FRONTEND}[image]
+def validate_local_image(image: str, archive: Path, local: dict, binding: dict, *, signed_v7: bool = False) -> None:
+    expected_digest = (v7_release.DIGESTS if signed_v7 else {"api": API, "frontend": FRONTEND})[image]
     if (
         local.get("digest") != expected_digest
         or binding.get("imageIndexDigest") != expected_digest
