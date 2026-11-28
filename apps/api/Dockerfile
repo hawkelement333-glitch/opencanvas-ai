@@ -2,9 +2,11 @@ ARG PYTHON_IMAGE=python:3.13.18-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d
 ARG SOURCE_DATE_EPOCH=0
 
 FROM ${PYTHON_IMAGE} AS patched-base
-# The pinned upstream base predates Debian DSA-6613-1 (both zlib CVEs).
+# Debian security updates for glibc (CVE-2026-5435, CVE-2026-19499) and zlib.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade \
+        libc-bin=2.41-12+deb13u5 \
+        libc6=2.41-12+deb13u5 \
         zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
     && rm -rf /var/lib/apt/lists/*
 

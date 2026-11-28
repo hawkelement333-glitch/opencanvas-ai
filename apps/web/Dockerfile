@@ -1,9 +1,11 @@
 ARG NODE_IMAGE=node:24-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0
 
 FROM ${NODE_IMAGE} AS patched-base
-# Match the existing API runtime correction for both zlib CVEs (DSA-6613-1).
+# Debian security updates for glibc (CVE-2026-5435, CVE-2026-19499) and zlib.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade \
+        libc-bin=2.41-12+deb13u5 \
+        libc6=2.41-12+deb13u5 \
         zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
     && rm -rf /var/lib/apt/lists/*
 
