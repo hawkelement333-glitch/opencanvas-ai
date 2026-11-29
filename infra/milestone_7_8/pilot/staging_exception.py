@@ -94,9 +94,17 @@ SIGNED_RELEASE_POLICY = {
     "debianInstalledAssessmentSha256": "410358284c35e176ee1542704a881d7a6e012a1e614d5a53f0351ef083e2ab6a",
 }
 
+RELEASE_BOUND_POLICY = {
+    **SIGNED_RELEASE_POLICY,
+    "schema": "m78-private-synthetic-staging-exception-v8",
+    "supersedesExpiredReview": consolidated.V8_PREDECESSOR,
+}
+
+
 def validate_staging_admission(package: Path, review: dict, approval: dict) -> None:
     policy_path = package / "staging-exception.json"
     policy = review.get("stagingException")
+    signed_release = policy in (SIGNED_RELEASE_POLICY, RELEASE_BOUND_POLICY)
     required = {
         "compiled/pilot.json",
         "staging-exception.json",
@@ -116,7 +124,7 @@ def validate_staging_admission(package: Path, review: dict, approval: dict) -> N
     }
     if (
         policy not in (POLICY, SUCCESSOR_POLICY, CORE_POLICY, CONSOLIDATED_POLICY, QUERY_REPAIR_POLICY,
-                       METRIC_READBACK_POLICY, SIGNED_RELEASE_POLICY)
+                       METRIC_READBACK_POLICY, SIGNED_RELEASE_POLICY, RELEASE_BOUND_POLICY)
         or not required <= review["files"].keys()
         or read(policy_path) != policy
         or review["files"].get(policy_path.name) != file_hash(policy_path)
@@ -127,7 +135,7 @@ def validate_staging_admission(package: Path, review: dict, approval: dict) -> N
         or review.get("operatorWindowHours", {}).get("proofStop") != 11
         or review.get("operatorWindowHours", {}).get("operatorCleanupExpiry") != 13
         or review.get("emailLimit") != 0
-        or review.get("signedReleaseSourceCheckpoint") != (v7_release.BUILD_COMMIT if policy == SIGNED_RELEASE_POLICY else None)
+        or review.get("signedReleaseSourceCheckpoint") != (v7_release.BUILD_COMMIT if signed_release else None)
         or file_hash(package / "compiled/pilot.json") != policy.get("compiledScannerTemplateSha256", TEMPLATE)
     ):
         raise CampaignError("staging exception scope or exact approval differs")
@@ -140,10 +148,11 @@ def validate_staging_admission(package: Path, review: dict, approval: dict) -> N
         or review.get("boundRuntimeDirectory") != ".runtime/milestone_7_8/psv2"
     ):
         raise CampaignError("staging successor observation or execution scope differs")
-    if policy in (CONSOLIDATED_POLICY, QUERY_REPAIR_POLICY, METRIC_READBACK_POLICY, SIGNED_RELEASE_POLICY):
+    if signed_release or policy in (CONSOLIDATED_POLICY, QUERY_REPAIR_POLICY, METRIC_READBACK_POLICY):
         expected_policy = {consolidated.V4_ID: CONSOLIDATED_POLICY, consolidated.V5_ID: QUERY_REPAIR_POLICY,
                            consolidated.PACKAGE_ID: METRIC_READBACK_POLICY,
-                           consolidated.V7_ID: SIGNED_RELEASE_POLICY}.get(review.get("packageId"))
+                           consolidated.V7_ID: SIGNED_RELEASE_POLICY,
+                           consolidated.V8_ID: RELEASE_BOUND_POLICY}.get(review.get("packageId"))
         if policy != expected_policy:
             raise CampaignError("staging exception does not match this package")
         consolidated.validate_package(package, review)
@@ -172,7 +181,7 @@ def validate_staging_admission(package: Path, review: dict, approval: dict) -> N
     images = read(package / "release-bindings.json")
     api, frontend = images["api"], images["frontend"]
     signing = package / "signing"
-    image_plans = (plan, read(package / "index-bindings.json")) if policy == SIGNED_RELEASE_POLICY else (plan,)
+    image_plans = (plan, read(package / "index-bindings.json")) if signed_release else (plan,)
     if (
         any((p["imageDigest"], p["frontendImageDigest"]) != (policy["apiDigest"], policy["frontendDigest"])
             for p in image_plans)
@@ -189,7 +198,7 @@ def validate_staging_admission(package: Path, review: dict, approval: dict) -> N
         or read(signing / "frontend/release-binding.json") != frontend
     ):
         raise CampaignError("staging image or inventory differs")
-    if policy == SIGNED_RELEASE_POLICY:
+    if signed_release:
         indexed = {f"signing/{name}.bundle.json" for name in v7_release.TARGETS}
         if (not indexed <= review["files"].keys()
                 or review["files"].get("debian-installed-assessment.json") != policy["debianInstalledAssessmentSha256"]

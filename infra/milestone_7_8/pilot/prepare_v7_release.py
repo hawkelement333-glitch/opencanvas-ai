@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import shutil
 import tempfile
 from decimal import Decimal
@@ -14,6 +13,7 @@ from infra.milestone_7_8.pilot import consolidated as scope, staging_exception, 
 from infra.milestone_7_8.pilot.prepare_consolidated_staging import RUNBOOK, costing, reviewed_copy
 from infra.milestone_7_8.pilot.prepare_core_staging import CONTROLLER
 from infra.milestone_7_8.pilot.prepare_staging_successor import PARENT, RUNTIME, git, replace_once, write_json
+from infra.milestone_7_8.pilot.telemetry_release import bind_release
 from infra.milestone_7_8.pilot_cleanup import file_hash, read, validate_review, write_new
 from infra.milestone_7_8.pilot_validation import ROOT
 
@@ -138,19 +138,7 @@ def prepare() -> Path:
         budget = costing(out, EVIDENCE / "retail-current.json", remaining, previous=PREVIOUS,
                          prior_ceiling=Decimal("742.95"), prior_cleanup=scope.V7_CLEANUP, prior_review=scope.V7_PREDECESSOR)
 
-        # Preserve the byte representation of every KQL expression except its release literal.
-        queries = {}
-        approved_queries = set()
-        for name, digest in primary["queryFiles"].items():
-            path = out / "queries" / (name + ".kql")
-            if file_hash(path) != digest:
-                raise CampaignError("previous query differs: " + name)
-            path.write_bytes(path.read_bytes().replace(primary["release"].encode(), tag.encode()))
-            queries[name] = file_hash(path)
-            approved_queries.add(hashlib.sha256(path.read_text(encoding="utf-8").encode()).hexdigest())
-        for name in ("catalog.json", "parameters.bound.json"):
-            path = out / name
-            path.write_bytes(path.read_bytes().replace(primary["release"].encode(), tag.encode()))
+        bind_release(out, tag)
         arm = read(out / "parameters.bound.json")
         for kind, value in images.items():
             arm["parameters"][kind + "ImageDigest"]["value"] = value["imageIndexDigest"]
@@ -164,8 +152,7 @@ def prepare() -> Path:
                 "imageDigest": release.DIGESTS["api"], "frontendImageDigest": release.DIGESTS["frontend"],
                 "candidateCanonicalInputSha256": images["api"]["canonicalBuildInputSha256"],
                 "frontendCanonicalInputSha256": images["frontend"]["canonicalInputSha256"],
-                "candidateSourceTree": images["api"]["sourceTree"], "queryFiles": queries,
-                "approvedQueryHashes": sorted(approved_queries), "reviewDocumentBindings": docs,
+                "candidateSourceTree": images["api"]["sourceTree"], "reviewDocumentBindings": docs,
                 "credentialParameterFile": primary["credentialParameterFile"].replace(scope.PACKAGE_ID, scope.V7_ID),
                 "previousAttemptReserveUsd": budget["priorAttemptReserveUsd"]})
         update("destination-plan.bound.json", {"sourceCommit": source, "release": tag, "imageDigest": release.DIGESTS["api"]})

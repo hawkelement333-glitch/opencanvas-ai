@@ -1,14 +1,18 @@
 # Milestone 7.8 consolidated private staging
 
-V7 requires separate approval for one isolated deployment in Canada Central with the bound Redis service in East US. Both patched archives require verified local signatures on their release bindings, build provenance and combined endorsement. Their November 28 Scout scans found zero Critical or High findings. The private-staging policy binds both all-severity reports and Debian's package-level assessment of 14 open glibc and 14 open OpenSSL advisories. It expires at verified teardown or +13h, whichever comes first. Use synthetic data and the sealed private registry and VPN route.
+V8 requires separate approval for one isolated deployment in Canada Central with the bound Redis service in East US. It reuses the V7 API and frontend archives and their five verified detached signatures. The November 28 Scout scans found zero Critical or High findings. The staging exception binds both all-severity reports and Debian's assessment of 14 open glibc and 14 open OpenSSL advisories. It expires at verified teardown or +13h, whichever comes first. Use synthetic data and the sealed private registry and VPN route.
+
+V7 stopped before account admission. Its deployed release and query selected `rc-ec32a231bb41` while the three expected production sources still specified `rc-c1d0bb1b919c`. V8 checks the generated ARM parameters, KQL, API, worker, outbox and synthetic probe bindings before spend. Its local replay verifies all 678 original SignalIds, including 296 gateway-encoded fractional metrics. Account and Core still require a fresh live readiness receipt from this deployment.
+
+V7 teardown completed at 03:58:27 UTC on November 29. The exact target and named vault were absent, temporary access and the cleanup schedule and binding were removed, and all 48 counters were zero. The reusable controller was preserved. The private terminal receipt has SHA-256 `0b3294d33b02cb4ee89e4934881a54bca689b708648748077c7a757042831ddb`.
 
 ## Start and native admission
 
 Set the package and the live runtime once from the repository root.
 
 ```powershell
-$package = ".runtime/milestone_7_8/full-closure-prerequisites/private-staging-v7"
-$bound = ".runtime/milestone_7_8/psv7"
+$package = ".runtime/milestone_7_8/full-closure-prerequisites/private-staging-v8"
+$bound = ".runtime/milestone_7_8/psv8"
 $py = ".venv/Scripts/python.exe"
 ```
 
