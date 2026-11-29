@@ -14,6 +14,17 @@ from infra.milestone_7_8.pilot_validation import (
 )
 
 PACKAGE_ID = "private-staging-v6"
+V9_ID = "private-staging-v9"
+V9_BOUND = ".runtime/milestone_7_8/psv9"
+V9_PREDECESSOR = "614867b1293a3ec9df11487c1cc518036c3f849877bd6cf49ed3a5d8a50a1682"
+V9_CLEANUP = "5c11f7adbe263658cae57f4d9f4da0f0b9ffc16eefd573a55848c64057288ba1"
+V9_MONITORING = "e5e006128bc91db0743dbbed229cf6de4d3b7e6bafd0a24d5b84d150a88fa1eb"
+V9_GRANT_REPLAY = "fa7f86ab71a84cdc60917b7a240e76a381c8b50c18056a2b6d042971fa615bae"
+V9_EVIDENCE = {
+    "prior-grant-replay.json": "local-reconciliation/scoped-worker-role.json",
+    "prior-native-metric-readiness.json": "native-metric-readiness/summary.json",
+    "prior-account-admission.json": "account-fixture-admission-reconciled.json",
+}
 V8_ID = "private-staging-v8"
 V8_BOUND = ".runtime/milestone_7_8/psv8"
 V8_PREDECESSOR = "6eeb71d1b24457f6cedb7bbb99015c99e86ba31a6da5d8862fc2288f73fd5e13"
@@ -73,6 +84,7 @@ def validate_package(package: Path, review: dict) -> None:
     index = read(package / "index-bindings.json")
     package_id = review.get("packageId")
     expected = {
+        V9_ID: (V9_ID, V9_BOUND, V9_PREDECESSOR, V9_CLEANUP),
         V8_ID: (V8_ID, V8_BOUND, V8_PREDECESSOR, V8_CLEANUP),
         V7_ID: (V7_ID, V7_BOUND, V7_PREDECESSOR, V7_CLEANUP),
         PACKAGE_ID: (PACKAGE_ID, BOUND, PREDECESSOR, CLEANUP),
@@ -99,10 +111,10 @@ def validate_package(package: Path, review: dict) -> None:
         or review.get("modelAttemptsIncludingRetries") != 200 or review.get("embeddingTokens") != 160_000_000
     ):
         raise CampaignError("consolidated scope, accounts or Core dependencies differ")
-    if package_id in (V5_ID, PACKAGE_ID, V7_ID, V8_ID):
+    if package_id in (V5_ID, PACKAGE_ID, V7_ID, V8_ID, V9_ID):
         metric_query = package / "queries/production-signals.kql"
         current = package_id != V5_ID
-        monitoring = {V8_ID: V8_MONITORING, V7_ID: V7_MONITORING,
+        monitoring = {V9_ID: V9_MONITORING, V8_ID: V8_MONITORING, V7_ID: V7_MONITORING,
                       PACKAGE_ID: LAST_MONITORING, V5_ID: V4_MONITORING}[package_id]
         projection = METRIC_VALUE_PROJECTION if current else V5_METRIC_VALUE_PROJECTION
         if (plan.get("verifyWorkerQueryBeforeUpload") is not True or index.get("verifyWorkerQueryBeforeUpload") is not True
@@ -112,13 +124,22 @@ def validate_package(package: Path, review: dict) -> None:
                 or plan["queryFiles"].get("production-signals") != file_hash(metric_query)
                 or manifest["compiledTemplateSha256"] != file_hash(package / "compiled/pilot.json")):
             raise CampaignError("predecessor evidence, scanner template or exact metric query differs")
-        if package_id in (V7_ID, V8_ID):
+        if package_id in (V7_ID, V8_ID, V9_ID):
             validate_gateway_replay(package, metric_query, plan, index)
-            if package_id == V8_ID:
+            if package_id in (V8_ID, V9_ID):
                 from infra.milestone_7_8.pilot.telemetry_release import validate_release, verify_replay_receipt
 
                 validate_release(package, "rc-" + read(package / "release-bindings.json")["api"]["sourceTree"][:12])
                 verify_replay_receipt(package)
+            if package_id == V9_ID:
+                receipts = read(package / "prior-disposition.json")["receipts"]
+                if any(review["files"].get(name) != receipts.get(original) or name not in review["files"]
+                       for name, original in V9_EVIDENCE.items()):
+                    raise CampaignError("the V8 metric, account or grant receipt differs")
+                grant = read(package / "prior-grant-replay.json")
+                if (file_hash(package / "prior-grant-replay.json") != V9_GRANT_REPLAY
+                        or grant["correctedOperatorSha256"] != review["operatorSourceBindings"]["infra/milestone_7_8/pilot/scanner_operator.py"]):
+                    raise CampaignError("the qualified scanner grant reader differs")
         elif current:
             rehearsal = read(package / "local-engine-proof.json")
             if (any(p.get("requireNativeMetricReadiness") is not True for p in (plan, index))
@@ -255,7 +276,7 @@ def guard_dispatch(package: Path, arguments: list[str], inputs: dict[str, str]) 
     run = package.parent / ("run-" + file_hash(review)[:8])
     if (run / "stop-proof-intent.json").exists():
         raise CampaignError("proof has stopped")
-    if operation in {"account", "core"} and read(review).get("packageId") in (PACKAGE_ID, V7_ID, V8_ID):
+    if operation in {"account", "core"} and read(review).get("packageId") in (PACKAGE_ID, V7_ID, V8_ID, V9_ID):
         from infra.milestone_7_8.pilot.native_metric_readiness import require_accepted
 
         require_accepted(package, run)

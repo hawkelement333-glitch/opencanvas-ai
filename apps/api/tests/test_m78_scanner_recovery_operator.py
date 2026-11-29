@@ -9,6 +9,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
@@ -475,7 +476,10 @@ def test_read_worker_job_restores_after_terminal_execution(tmp_path, scenario, s
         assert events == ["read-apply", "read-start", "read-restore"]
 
 
-@pytest.mark.parametrize("scenario", ["success", "apply-busy", "restore-busy", "restore-mismatch", "prior-role"])
+@pytest.mark.parametrize("scenario", [
+    "success", "group-assignment", "apply-busy", "restore-busy", "restore-mismatch",
+    "prior-role", "broader-role", "foreign-subscription", "foreign-group", "different-definition",
+])
 def test_staging_cli_core_reconciles_asynchronous_helper(
     tmp_path, monkeypatch, scanner_helper, scenario, capsys
 ):
@@ -492,7 +496,15 @@ def test_staging_cli_core_reconciles_asynchronous_helper(
         sourceCommit="a" * 40, scannerObservation=SCANNER_OBSERVATION, verifyWorkerQueryBeforeUpload=True,
     )
     worker["principalId"] = str(uuid4())
-    scanner_role_id = "/subscriptions/fixture/providers/Microsoft.Authorization/roleDefinitions/" + str(uuid4())
+    role_path = "/providers/Microsoft.Authorization/roleDefinitions/" + str(uuid4())
+    canonical_role_id = "/subscriptions/fixture" + role_path
+    scoped_role_id = scope + role_path
+    assignment_role_id = {
+        "group-assignment": scoped_role_id,
+        "foreign-subscription": "/subscriptions/other" + role_path,
+        "foreign-group": "/subscriptions/fixture/resourceGroups/other" + role_path,
+    }.get(scenario, canonical_role_id)
+    definition_reads = []
     foundation.update(postgresHost="fixture", storageUrl=settings["storageUrl"])
     activation = {"properties": {"outputs": {"foundationBindings": {"value": foundation}}}}
     write_new(run / "activation/application-terminal.json", activation)
@@ -539,7 +551,7 @@ def test_staging_cli_core_reconciles_asynchronous_helper(
         },
     }
 
-    def get(_root, label, rid, _version, *, cutoff):
+    def native_resource(label, rid, cutoff):
         nonlocal polls, pending_patch
         assert clock() < cutoff
         if rid == plan["workerResourceId"]:
@@ -548,12 +560,19 @@ def test_staging_cli_core_reconciles_asynchronous_helper(
             return {"id": rid, "properties": {"customerId": settings["workspaceId"]}}
         if label == "worker-query-assignment":
             return {"id": rid, "properties": {"scope": plan["workspaceResourceId"],
-                    "principalId": worker["principalId"], "roleDefinitionId": scanner_role_id}}
-        if rid == scanner_role_id:
+                    "principalId": worker["principalId"], "roleDefinitionId": assignment_role_id}}
+        if label == "worker-query-definition":
+            assert rid == scoped_role_id
+            definition_reads.append(rid)
             actions = set(SCANNER_ROLE_ACTIONS)
             if scenario == "prior-role":
                 actions.remove("Microsoft.OperationalInsights/workspaces/query/read")
-            return {"id": rid, "properties": {"type": "CustomRole", "roleName": "m78o-0123456789-scanner-table-query",
+            if scenario == "broader-role":
+                actions.add("Microsoft.OperationalInsights/workspaces/query/*")
+            response_id = canonical_role_id
+            if scenario == "different-definition":
+                response_id = canonical_role_id.rsplit("/", 1)[0] + "/" + str(uuid4())
+            return {"id": response_id, "properties": {"type": "CustomRole", "roleName": "m78o-0123456789-scanner-table-query",
                     "assignableScopes": [scope], "permissions": [{"actions": sorted(actions),
                     "notActions": [], "dataActions": [], "notDataActions": []}]}}
         if rid == helper + "/executions":
@@ -588,6 +607,8 @@ def test_staging_cli_core_reconciles_asynchronous_helper(
 
     def call(root, label, args, **kw):
         nonlocal pending_patch, operation, polls, start_inputs, helper_template, proof_template, marker
+        if tuple(args[:4]) == ("rest", "--method", "get", "--url"):
+            return native_resource(label, urlsplit(args[4]).path, kw["cutoff"])
         if label in {"worker-read-apply", "worker-read-restore"}:
             assert pending_patch is None, "competing native write during InProgress"
             pending_patch = read(Path(args[-1][1:]))
@@ -641,10 +662,11 @@ def test_staging_cli_core_reconciles_asynchronous_helper(
 
     context = SimpleNamespace(
         run=run, package=package, bound=bound, policy=policy, plan=plan, scope=scope, rg=rg,
-        runtime={"resourceGroupName": rg}, admit=lambda: None, get=get, call=call,
+        runtime={"resourceGroupName": rg}, admit=lambda: None, call=call,
         remaining=lambda cutoff: (cutoff - clock()).total_seconds(),
         cleanup=lambda reason: events.append(reason) or "cleanup-requested",
     )
+    context.get = operator.Campaign.get.__get__(context)
     export = tmp_path / "core.json"
     def read_export(*_args):
         write_new(export, {"operation": "core", "upload": marker["upload"]})
@@ -657,14 +679,15 @@ def test_staging_cli_core_reconciles_asynchronous_helper(
         "core_proof_operator", "core", "--package", str(package), "--bound", str(bound), "--execute",
     ])
     operator.main()
-    if scenario == "prior-role":
+    assert definition_reads == ([] if scenario in {"foreign-subscription", "foreign-group"} else [scoped_role_id])
+    if scenario in {"prior-role", "broader-role", "foreign-subscription", "foreign-group", "different-definition"}:
         assert events == ["unreconciled-operation"]
         assert not (run / "scanner-in-window/worker-read-apply-intent.json").exists()
         assert not (run / "scanner-in-window/worker-query-permission.json").exists()
         return
     assert read(run / "scanner-in-window/worker-query-permission.json")["verified"]
     receipt = read(run / "scanner-in-window/worker-read-restoration.json")
-    if scenario == "success":
+    if scenario in {"success", "group-assignment"}:
         assert events[-6:] == [
             "results", "restore", *["restore-InProgress"] * 3, "restore-Succeeded",
         ]

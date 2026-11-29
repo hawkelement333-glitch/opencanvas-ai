@@ -77,12 +77,13 @@ def test_admission_rejects_each_disagreement(tmp_path, field):
 
 
 @pytest.mark.parametrize("operation", ["account", "core"])
-def test_dispatch_requires_a_new_live_readback_even_with_the_packaged_replay(tmp_path, operation):
-    package = tmp_path / "private-staging-v8"
+@pytest.mark.parametrize("package_id", [consolidated.V8_ID, consolidated.V9_ID])
+def test_dispatch_requires_a_new_live_readback_even_with_the_packaged_replay(tmp_path, operation, package_id):
+    package = tmp_path / package_id
     replay = package / "metric-replay"
     replay.mkdir(parents=True)
     review = package / "review-package.json"
-    write(review, {"packageId": consolidated.V8_ID})
+    write(review, {"packageId": package_id})
     write(replay / "verification.json", {"exactSignalIds": 678, "newLiveReadinessAccepted": False})
     with pytest.raises(FileNotFoundError) as error:
         consolidated.guard_dispatch(package, [operation], {})

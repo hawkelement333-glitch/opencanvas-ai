@@ -210,6 +210,7 @@ def validate_review(package: Path, approval: dict) -> dict:
                 "m78-private-synthetic-staging-exception-v6": Decimal("686.44"),
                 "m78-private-synthetic-staging-exception-v7": Decimal("742.95"),
                 "m78-private-synthetic-staging-exception-v8": Decimal("799.46"),
+                "m78-private-synthetic-staging-exception-v9": Decimal("855.97"),
             }
             if exception_schema in prior_by_exception:
                 # Preserve the entire previous ceiling while the ledger is unsettled.
@@ -277,16 +278,19 @@ def validate_review(package: Path, approval: dict) -> dict:
                     expected_sources.update(OPERATOR_FILES)
                 if staging_exception.get("schema") in {
                     "m78-private-synthetic-staging-exception-v6", "m78-private-synthetic-staging-exception-v7",
-                    "m78-private-synthetic-staging-exception-v8",
+                    "m78-private-synthetic-staging-exception-v8", "m78-private-synthetic-staging-exception-v9",
                 }:
                     from infra.milestone_7_8.pilot.consolidated import V6_OPERATOR_FILES
 
                     expected_sources.update(V6_OPERATOR_FILES)
                 if staging_exception.get("schema") in {
                     "m78-private-synthetic-staging-exception-v7", "m78-private-synthetic-staging-exception-v8",
+                    "m78-private-synthetic-staging-exception-v9",
                 }:
                     expected_sources.add("infra/milestone_7_8/pilot/v7_release.py")
-                if staging_exception.get("schema") == "m78-private-synthetic-staging-exception-v8":
+                if staging_exception.get("schema") in {
+                    "m78-private-synthetic-staging-exception-v8", "m78-private-synthetic-staging-exception-v9",
+                }:
                     expected_sources.update({
                         "infra/milestone_7_8/pilot/prepare_release_successor.py",
                         "infra/milestone_7_8/pilot/prepare_v7_release.py",

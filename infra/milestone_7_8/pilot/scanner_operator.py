@@ -557,7 +557,9 @@ def verify_worker_query_permission(context, root, worker, workspace, cutoff):
     prefix, guid = rid.rsplit("/", 1)
     if prefix.casefold() not in prefixes or str(uuid.UUID(guid)) != guid.lower():
         raise CampaignError("scanner role definition differs from the bound scope")
-    definition = context.get(root, "worker-query-definition", rid, ROLE_API, cutoff=cutoff)
+    # ARM can return a subscription-qualified ID for a custom role assigned in this group.
+    scoped_role_id = f"{scope}{AUTH}roleDefinitions/{guid}"
+    definition = context.get(root, "worker-query-definition", scoped_role_id, ROLE_API, cutoff=cutoff)
     name = "m78o-" + context.runtime["resourceGroupName"].split("-")[2] + "-scanner-table-query"
     role = exact_role(definition, scope, name)
     actual_prefix, actual_guid = role.rsplit("/", 1)

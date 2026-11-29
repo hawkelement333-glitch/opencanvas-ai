@@ -1,9 +1,10 @@
-"""Prepare or independently check the private V8 review. No Azure execution."""
+"""Prepare or independently check a source-bound private staging successor. No Azure execution."""
 from __future__ import annotations
 
 import argparse
 import shutil
 import tempfile
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -18,10 +19,25 @@ from infra.milestone_7_8.pilot.telemetry_release import bind_release, replay_ret
 from infra.milestone_7_8.pilot_cleanup import file_hash, read, write_new
 from infra.milestone_7_8.pilot_validation import ROOT
 
-PREVIOUS = PARENT / scope.V7_ID
-PRIOR = PARENT / ("run-" + scope.V8_PREDECESSOR[:8])
-PREP = PARENT / "consolidated-v8-preparation"
-FINAL = PARENT / scope.V8_ID
+
+@dataclass(frozen=True)
+class Successor:
+    package_id: str
+    bound: str
+    previous_id: str
+    previous_bound: str
+    predecessor: str
+    cleanup: str
+    monitoring: str
+    prior_ceiling: Decimal
+    exception: dict
+
+
+V8 = Successor(scope.V8_ID, scope.V8_BOUND, scope.V7_ID, scope.V7_BOUND, scope.V8_PREDECESSOR,
+               scope.V8_CLEANUP, scope.V8_MONITORING, Decimal("799.46"), staging_exception.RELEASE_BOUND_POLICY)
+V9 = Successor(scope.V9_ID, scope.V9_BOUND, scope.V8_ID, scope.V8_BOUND, scope.V9_PREDECESSOR,
+               scope.V9_CLEANUP, scope.V9_MONITORING, Decimal("855.97"), staging_exception.GROUP_SCOPED_GRANT_POLICY)
+
 GENERATOR = "infra/milestone_7_8/pilot/prepare_release_successor.py"
 BINDINGS = "infra/milestone_7_8/pilot/telemetry_release.py"
 RECEIPTS = {
@@ -29,84 +45,109 @@ RECEIPTS = {
     "prior-cleanup.json": "verified-full-residue.json",
     "prior-monitoring.json": "local-reconciliation/monitoring.json",
     "prior-disposition.json": "local-reconciliation/disposition.json",
+}
+V7_METRICS = {
     "metric-replay/request.json": "native-metric-readiness/request.json",
     "metric-replay/native.json": "native-metric-readiness/result.native.json",
     "metric-replay/original-gate.json": "native-metric-readiness/summary.json",
 }
 
 
-def check(package: Path = FINAL) -> dict:
+def check(package: Path | None = None, *, target: Successor = V8) -> dict:
+    if package is None:
+        package = PARENT / target.package_id
     source, images = source_and_images()
     review = read(package / "review-package.json")
-    if (review["packageId"] != scope.V8_ID or review["sourceCommit"] != source or review["approved"] is not False
+    if (review["packageId"] != target.package_id or review["sourceCommit"] != source or review["approved"] is not False
             or review["status"] != "sealed-awaiting-separate-approval" or review["spendingApprovalReady"] is not True
             or review["files"] != hashes(package, ("review-package.json",))
             or read(package / "release-bindings.json") != images
-            or (ROOT / scope.V8_BOUND).exists() or (PARENT / ("run-" + file_hash(package / "review-package.json")[:8])).exists()):
+            or (ROOT / target.bound).exists() or (PARENT / ("run-" + file_hash(package / "review-package.json")[:8])).exists()):
         raise CampaignError("the sealed successor, current source or unused execution namespace differs")
     validate_unsigned_approval_boundary(package, review)
     return review
 
 
-def prepare() -> Path:
-    if FINAL.exists():
-        check()
-        return FINAL
+def prepare(target: Successor = V8) -> Path:
+    previous = PARENT / target.previous_id
+    prior = PARENT / ("run-" + target.predecessor[:8])
+    version = target.package_id.rsplit("-", 1)[-1]
+    prep = PARENT / f"consolidated-{version}-preparation"
+    final = PARENT / target.package_id
+    if final.exists():
+        check(final, target=target)
+        return final
     source, images = source_and_images()
-    old = read(PREVIOUS / "review-package.json")
-    terminal = read(PRIOR / "verified-full-residue.json")
-    if (file_hash(PREVIOUS / "review-package.json") != scope.V8_PREDECESSOR
-            or file_hash(PRIOR / "verified-full-residue.json") != scope.V8_CLEANUP
-            or file_hash(PRIOR / "local-reconciliation/monitoring.json") != scope.V8_MONITORING
+    old = read(previous / "review-package.json")
+    terminal = read(prior / "verified-full-residue.json")
+    if (file_hash(previous / "review-package.json") != target.predecessor
+            or file_hash(prior / "verified-full-residue.json") != target.cleanup
+            or file_hash(prior / "local-reconciliation/monitoring.json") != target.monitoring
             or terminal["status"] != "zero-residue" or not terminal["controllerPreserved"] or not terminal["namedVaultPurged"]
             or len(terminal["counters"]) != 48 or any(type(v) is not int or v for v in terminal["counters"].values())):
-        raise CampaignError("V7 review or terminal receipt differs")
-    tests = read(PREP / "local-verification.json")
+        raise CampaignError("the predecessor review or terminal receipt differs")
+    tests = read(prep / "local-verification.json")
     if (tests["sourceCommit"] != source or tests["failed"] != 0 or tests["passed"] < 1
-            or file_hash(PREP / tests["log"]) != tests["logSha256"]):
+            or file_hash(prep / tests["log"]) != tests["logSha256"]):
         raise CampaignError("current source qualification required")
     tag = "rc-" + images["api"]["sourceTree"][:12]
-    with tempfile.TemporaryDirectory(prefix="v8-", dir=RUNTIME) as temp:
+    with tempfile.TemporaryDirectory(prefix=version + "-", dir=RUNTIME) as temp:
         out = Path(temp) / "review"
         out.mkdir()
         for name in old["files"]:
-            reviewed_copy(PREVIOUS, old, name, out)
-        for name, prior in RECEIPTS.items():
+            reviewed_copy(previous, old, name, out)
+        evidence = RECEIPTS | (V7_METRICS if target == V8 else scope.V9_EVIDENCE)
+        for name, receipt in evidence.items():
             path = out / name
             path.parent.mkdir(exist_ok=True, parents=True)
-            shutil.copyfile(PRIOR / prior, path)
+            shutil.copyfile(prior / receipt, path)
         def update(name, **fields):
             write_json(out / name, read(out / name) | fields)
 
         bind_release(out, tag)
         if read(out / "signing/retained-signature-verification-receipt.json") != v7_release.verify_signatures(out / "signing"):
             raise CampaignError("retained signed image subjects differ")
-        previous_receipts = read(PRIOR / "local-reconciliation/disposition.json")["receipts"]
-        if any(not (PRIOR / n).resolve().is_relative_to(PRIOR.resolve()) or file_hash(PRIOR / n) != h
+        previous_receipts = read(prior / "local-reconciliation/disposition.json")["receipts"]
+        if any(not (prior / n).resolve().is_relative_to(prior.resolve()) or file_hash(prior / n) != h
                for n, h in previous_receipts.items()):
-            raise CampaignError("V7 disposition receipt chain differs")
+            raise CampaignError("predecessor disposition receipt chain differs")
         carried = read(out / "carried-acceptance.json")
-        accepted = [*carried["accepted"],
-                    "V7 published both exact signed image digests and restored registry networking.",
-                    "V7 matched 13 workbook configurations and two corrected alert rules by native readback.",
-                    "V7 captured 18 native firings across 12 rules, zero recovery transitions, and seven integrity windows with no underlying signal rows."]
-        carried.update(accepted=accepted, latestMonitoringSha256=scope.V8_MONITORING,
-                       priorCleanupSha256=scope.V8_CLEANUP, predecessorReceipts=previous_receipts)
+        if target == V8:
+            additions = [
+                "V7 published both exact signed image digests and restored registry networking.",
+                "V7 matched 13 workbook configurations and two corrected alert rules by native readback.",
+                "V7 captured 18 native firings across 12 rules, zero recovery transitions, and seven integrity windows with no underlying signal rows.",
+            ]
+        else:
+            additions = [
+                "V8 accepted 670 exact native SignalIds, including 292 gateway-encoded metrics, and two distinct account signups.",
+                "V8 matched 11 workbook configurations covering 13 open panels. The temporary reader saw portal error 401 on a workbook.",
+                "V8 observed six evidence-integrity firings, zero recovery transitions, and zero matching source rows at readiness.",
+                "V8 verified all 48 cleanup counters at zero, the named vault purge and reusable controller preservation.",
+            ]
+        carried.update(accepted=[*carried["accepted"], *additions], latestMonitoringSha256=target.monitoring,
+                       priorCleanupSha256=target.cleanup, predecessorReceipts=previous_receipts)
         write_json(out / "carried-acceptance.json", carried)
         remaining = read(out / "consolidated-plan.json")
         remaining.update(sourceCommit=source, carryForward=carried, predecessorReceipts=previous_receipts,
-                         predecessorReviewSha256=scope.V8_PREDECESSOR, predecessorMonitorSha256=scope.V8_MONITORING,
-                         predecessorDispositionSha256=file_hash(out / "prior-disposition.json"), verifiedCleanupSha256=scope.V8_CLEANUP,
-                         pricing=read(PREP / "pricing.json"), preparedAtUtc=datetime.now(UTC).isoformat())
+                         predecessorReviewSha256=target.predecessor, predecessorMonitorSha256=target.monitoring,
+                         predecessorDispositionSha256=file_hash(out / "prior-disposition.json"), verifiedCleanupSha256=target.cleanup,
+                         pricing=read(prep / "pricing.json"), preparedAtUtc=datetime.now(UTC).isoformat())
+        if target == V9:
+            remaining["coreGate"].insert(1, "Read the assigned scanner role through its target-group URL and verify the exact narrow definition.")
+            remaining["futureEvidence"]["restrictedReader"] = (
+                "Use the staging operator to render workbooks. Use the temporary reader for its own workspace query. "
+                "The V8 workbook blade returned 401 before any workspace control query or revocation."
+            )
         write_json(out / "consolidated-plan.json", remaining)
-        budget = costing(out, PREP / "retail-current.json", remaining, previous=PREVIOUS, prior_ceiling=Decimal("799.46"),
-                         prior_cleanup=scope.V8_CLEANUP, prior_review=scope.V8_PREDECESSOR)
+        budget = costing(out, prep / "retail-current.json", remaining, previous=previous, prior_ceiling=target.prior_ceiling,
+                         prior_cleanup=target.cleanup, prior_review=target.predecessor)
         write_json(out / "local-verification.json", tests)
         primary = read(out / "planned-bindings.json")
         docs = {name: file_hash(ROOT / name) for name in primary["reviewDocumentBindings"]}
         for name in ("planned-bindings.json", "index-bindings.json"):
             update(name, **budget, sourceCommit=source, previousAttemptReserveUsd=budget["priorAttemptReserveUsd"],
-                   reviewDocumentBindings=docs, credentialParameterFile=primary["credentialParameterFile"].replace(scope.V7_ID, scope.V8_ID))
+                   reviewDocumentBindings=docs, credentialParameterFile=primary["credentialParameterFile"].replace(target.previous_id, target.package_id))
         update("destination-plan.bound.json", sourceCommit=source)
         update("manifest.json", sourceCommit=source, catalogSha256=file_hash(out / "catalog.json"),
                sourceBindings={n: file_hash(ROOT / n) for n in read(out / "manifest.json")["sourceBindings"]})
@@ -115,47 +156,51 @@ def prepare() -> Path:
                    packageSha256=file_hash(out / "manifest.json"))
         for name in ("operator-schedule.json", "timed/operator-schedule.json"):
             schedule = read(out / name)
-            schedule["hardGates"]["remainingCost"] = "USD 799.46 previously reserved, 56.51 execution, 855.97 cumulative."
-            write_json(out / name, schedule | {"sourceCommit": source, "supersedesScheduleSha256": file_hash(PREVIOUS / name)})
-        update("successor-scope.json", sourceCommit=source, priorCleanupSha256=scope.V8_CLEANUP, operatorRuntime=scope.V8_BOUND)
+            schedule["hardGates"]["remainingCost"] = (
+                f"USD {target.prior_ceiling} previously reserved, 56.51 execution, {budget['proposedCumulativeCeilingUsd']:.2f} cumulative."
+            )
+            write_json(out / name, schedule | {"sourceCommit": source, "supersedesScheduleSha256": file_hash(previous / name)})
+        update("successor-scope.json", sourceCommit=source, priorCleanupSha256=target.cleanup, operatorRuntime=target.bound)
         update("candidate-gate.json", sourceCommit=source)
         shutil.copyfile(ROOT / RUNBOOK, out / "EXECUTION.md")
         for path in (out / "FOUNDATION.md", *(out / "execute").glob("*.py")):
-            content = path.read_text(encoding="utf-8").replace(scope.V7_ID, scope.V8_ID).replace(scope.V7_BOUND, scope.V8_BOUND)
-            if path.name == "publish_staging.py":
+            content = path.read_text(encoding="utf-8").replace(target.previous_id, target.package_id).replace(target.previous_bound, target.bound)
+            if target == V8 and path.name == "publish_staging.py":
                 content = replace_once(content, 'apiSignature="unsigned",',
                     'apiSignature="verified-key-only-endorsement",frontendSignature="verified-key-only-endorsement",'
                     'signatureReceiptSha256=file_hash(pkg/"signing/retained-signature-verification-receipt.json"),')
-            elif path.name == "activate_application.py":
+            elif target == V8 and path.name == "activate_application.py":
                 content = replace_once(content, 'assert published["apiSignature"]=="unsigned"',
                     'assert published["apiSignature"]==published["frontendSignature"]=="verified-key-only-endorsement"\n'
                     'assert published["signatureReceiptSha256"]==file_hash(pkg/"signing/retained-signature-verification-receipt.json")')
             if path.suffix == ".py":
                 compile(content, path.name, "exec")
             path.write_bytes(content.encode())
-        write_json(out / "staging-exception.json", staging_exception.RELEASE_BOUND_POLICY)
-        write_new(out / "metric-replay/verification.json", replay_retained_rows(out))
+        write_json(out / "staging-exception.json", target.exception)
+        write_json(out / "metric-replay/verification.json", replay_retained_rows(out))
         operators = set(old["operatorSourceBindings"]) | {GENERATOR, BINDINGS, "infra/milestone_7_8/pilot/prepare_v7_release.py"}
         review = old | budget | {
-            "sourceCommit": source, "packageId": scope.V8_ID, "boundRuntimeDirectory": scope.V8_BOUND,
+            "sourceCommit": source, "packageId": target.package_id, "boundRuntimeDirectory": target.bound,
             "approved": False, "status": "sealed-awaiting-separate-approval", "spendingApprovalReady": True,
-            "supersedesReviewSha256": scope.V8_PREDECESSOR, "stagingException": staging_exception.RELEASE_BOUND_POLICY,
+            "supersedesReviewSha256": target.predecessor, "stagingException": target.exception,
             "operatorSourceBindings": {name: file_hash(ROOT / name) for name in operators},
             "candidateGateSha256": file_hash(out / "candidate-gate.json"),
             "priorCostReconciliationSha256": file_hash(out / "prior-cost-reconciliation.json"),
             "costReconciliationSha256": file_hash(out / "cost-reconciliation.json"), "files": hashes(out)}
         write_new(out / "review-package.json", review)
-        check(out)
-        out.rename(FINAL)
-    return FINAL
+        check(out, target=target)
+        out.rename(final)
+    return final
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "check"))
+    parser.add_argument("--version", choices=("8", "9"), default="8")
     args = parser.parse_args()
+    target = V9 if args.version == "9" else V8
     if args.action == "prepare":
-        prepare()
+        prepare(target)
     else:
-        check()
-    print(scope.V8_ID, file_hash(FINAL / "review-package.json"))
+        check(target=target)
+    print(target.package_id, file_hash(PARENT / target.package_id / "review-package.json"))

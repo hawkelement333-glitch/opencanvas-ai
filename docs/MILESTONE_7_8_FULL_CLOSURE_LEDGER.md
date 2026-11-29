@@ -1,12 +1,6 @@
 # Milestone 7.8 finite closure ledger
 
-**Milestone 7.8 remains incomplete as of November 24, 2026.** The latest
-worker-identity diagnostic read clean Blob tags on the exact uploaded version.
-Its Log Analytics read failed. The upload remained quarantined. The
-[November 24 consolidated run](#november-24-consolidated-run) records the
-individual source outcomes, the subsequent integrity stop and teardown.
-PostgreSQL, M78-D-001 and M78-D-002 remain closed with their acceptance,
-failed-attempt history, finalized ledgers and verified cleanup preserved.
+**Milestone 7.8 remains incomplete as of November 29, 2026.** V8 accepted fresh native telemetry and both accounts. Its worker-grant check stopped Core before the upload. The latest live scanner source outcomes still come from the [November 24 consolidated run](#november-24-consolidated-run). That run read clean Blob tags on the exact uploaded version and returned a Log Analytics error. PostgreSQL, M78-D-001, M78-D-002 and previously accepted Blob evidence remain closed.
 
 The [approved private staging execution](MILESTONE_7_8_PRIVATE_STAGING_PACKAGE.md#approved-staging-execution)
 accepted the exact API liveness row, gateway acknowledgment and fresh worker
@@ -35,6 +29,19 @@ The local preparation records below preserve their historical boundary. The
 [original reconciliation](MILESTONE_7_8_REMAINING_EVIDENCE_RECONCILIATION.md)
 retains historical receipt credit. The [full-closure package](MILESTONE_7_8_FULL_CLOSURE_EXECUTION_PACKAGE.md)
 and later approved regional packages do not authorize an automatic successor.
+
+## November 29 private staging V8
+
+| Check | Observation and disposition |
+|---|---|
+| Native telemetry and accounts | The deployed release and three production sources matched. All 670 SignalIds validated, including 292 gateway-encoded rows. The two-account job and its native export passed. |
+| One-request liveness trace | The API returned HTTP 200 and its correlated gateway returned 202. Two native reads returned zero destination rows. The final read timed out. The earlier accepted API row and fresh worker poll retain their original credit. |
+| Core and scanner | At 19:12:17 UTC the runner passed the subscription-form role ID from the actual worker assignment to its resource-group-only reader. It stopped before the definition GET. The helper was untouched, the Core evidence job never started, and there was no upload or cutoff. Both scanner source outcomes and agreement remain open for this release. |
+| Workbooks and restricted access | Eleven matching native workbook configurations covered the 13 panels still awaiting render evidence. The authenticated temporary reader saw Azure Portal error 401 opening a workbook. The workspace query, revocation, denial and restoration were untested. Fourteen previously rendered charts retain credit. |
+| Alert monitoring | Six native evidence-integrity firings and zero observed recoveries. The retained source query returned zero matching rows through 19:01:54 UTC. No positive value was observed. What Azure evaluated at each firing remains unproved. Monitoring receipt SHA-256 `e5e006128bc91db0743dbbed229cf6de4d3b7e6bafd0a24d5b84d150a88fa1eb`. |
+| Cleanup and billing | A fresh Automation monthly-quota 429 and the complete empty run-specific job inventory admitted exact-target deletion. At 19:40:58 UTC, the target and named vault were absent, temporary access and the schedule and binding were removed, all 48 counters were zero and the reusable controller remained. Terminal SHA-256 `5c11f7adbe263658cae57f4d9f4da0f0b9ffc16eefd573a55848c64057288ba1`. Billing remains unsettled. |
+
+The local grant replay used the actual V8 workspace assignment and the group-scoped custom role catalog. The staging entry point now reads the role definition through the target group and verifies the canonical ID and exact permissions Azure returned. The two signed image inputs are unchanged. The next live observation is the group-scoped definition read before helper preparation. The subsequent upload still needs independent, timestamped Blob and Log Analytics evidence for the same version and ETag within 900 seconds and verified helper restoration.
 
 ## Selected decisions and local release update
 
