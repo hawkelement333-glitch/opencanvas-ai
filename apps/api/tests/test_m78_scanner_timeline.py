@@ -17,6 +17,7 @@ from infra.milestone_7_8.pilot_cleanup import read, write_new
     ("exact", "observed"), ("other-etag", "observed"), ("empty", "observed"),
     ("query-failed", "failed-or-partial"), ("before-cutoff", "outside-observation-window"),
     ("wrong-object", "binding-error"), ("stopped", "proof-stopped"),
+    ("correlation-fields", "observed"), ("wrong-field-type", "correlation-error"),
 ])
 def test_post_cutoff_source_timeline_is_read_only(tmp_path, case, expected):
     end = datetime(2026, 12, 7, 23, 48, tzinfo=UTC)
@@ -28,6 +29,9 @@ def test_post_cutoff_source_timeline_is_read_only(tmp_path, case, expected):
     hold = {"execution": "core-one", "upload": upload}
     ctx = SimpleNamespace(run=tmp_path, plan={"scannerTimeline": scanner_timeline.POLICY, "workspaceResourceId": rid},
                           policy=SimpleNamespace(clock=lambda: now, stop_by=end + timedelta(hours=1), require_hold=lambda: hold))
+    correlation_fields = case in {"correlation-fields", "wrong-field-type"}
+    if correlation_fields:
+        ctx.plan["scannerTimeline"] = scanner_timeline.CORRELATION_POLICY
     root = tmp_path / "scanner-in-window"
     write_new(root / "pending-marker.json", {"executionId": "core-one", "upload": upload | {"serverScanDeadlineAt": end.isoformat()}})
     write_new(root / "worker-read.json", {"status": "observed", "objectVersionId": object_id, "executionId": "helper-one",
@@ -43,7 +47,7 @@ def test_post_cutoff_source_timeline_is_read_only(tmp_path, case, expected):
     def query(folder, label, args, **kw):
         assert args[:5] == ("rest", "--method", "post", "--url", f"https://api.loganalytics.io/v1/workspaces/{workspace}/query")
         body = read(Path(args[-1][1:]))
-        assert body["query"] == scanner_timeline.source_query(uri_hash, etag_hash)
+        assert body["query"] == scanner_timeline.source_query(uri_hash, etag_hash, correlation_fields=correlation_fields)
         requests.append(label)
         write_new(folder / "result.native.json", {"fixture": True})
         if case == "query-failed":
@@ -53,6 +57,9 @@ def test_post_cutoff_source_timeline_is_read_only(tmp_path, case, expected):
         ingestion = end + timedelta(seconds=-10 if case == "exact" else 20)
         record = [end.isoformat(), ingestion.isoformat(), end.isoformat(),
                   uri_hash if case != "wrong-object" else "9" * 64, True, etag == etag_hash, etag]
+        if correlation_fields:
+            columns.extend(("ExactAccount", "Verdict", "CorrelationPresent"))
+            record.extend((False, "clean", "False" if case == "wrong-field-type" else False))
         return {"tables": [{"columns": [{"name": n} for n in columns], "rows": [] if case == "empty" else [record]}]}
 
     ctx.call = query
@@ -60,16 +67,26 @@ def test_post_cutoff_source_timeline_is_read_only(tmp_path, case, expected):
         with pytest.raises(CampaignError, match="unbound object"):
             scanner_timeline.capture(ctx)
         return
+    if expected == "correlation-error":
+        with pytest.raises(CampaignError, match="invalid correlation fields"):
+            scanner_timeline.capture(ctx)
+        assert requests == ["result"]
+        return
     assert scanner_timeline.capture(ctx) == expected
     receipt = read(tmp_path / "scanner-timeline/summary.json")
     assert receipt["releaseAuthority"] is False and receipt["managedAcceptance"] == "diagnostic only"
-    if case in {"exact", "other-etag", "empty", "query-failed"}:
+    if case in {"exact", "other-etag", "empty", "query-failed", "correlation-fields"}:
         assert requests == ["result"] and receipt["observation"] == "post-deadline"
     else:
         assert requests == []
     if case in {"exact", "other-etag"}:
         assert receipt["rows"][0]["ExactETag"] is (case == "exact")
         assert receipt["rows"][0]["providerIngestionByCutoff"] is (case == "exact")
+    if correlation_fields:
+        row = receipt["rows"][0]
+        assert (row["ExactUri"], row["ExactETag"], row["ExactAccount"], row["Verdict"], row["CorrelationPresent"]) == (
+            True, True, False, "clean", False
+        )
     with pytest.raises(FileExistsError):
         scanner_timeline.capture(ctx)
     assert not (tmp_path / "proof-core/accepted.json").exists()

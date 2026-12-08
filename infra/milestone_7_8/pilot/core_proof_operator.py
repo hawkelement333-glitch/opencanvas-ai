@@ -38,6 +38,7 @@ from infra.milestone_7_8.pilot_validation import (
     SCANNER_PENDING_MARKER,
     _private_host,
     admit_runtime_bindings,
+    scanner_marker_seconds_remaining,
 )
 
 STATES = {"Succeeded", "Failed", "Stopped", "Degraded", "Canceled"}
@@ -555,6 +556,7 @@ def pending_observation(text, execution, plan, now, core_by):
     stamp = parse_utc(marker["pendingAt"])
     deadline = parse_utc(upload["scanDeadlineAt"])
     server_deadline = parse_utc(upload["serverScanDeadlineAt"])
+    marker_lead = scanner_marker_seconds_remaining(plan)
     checksum = upload["contentSha256"]
     if (
         marker["executionId"] != execution
@@ -567,6 +569,7 @@ def pending_observation(text, execution, plan, now, core_by):
                for key in ("sessionId", "documentId", "objectVersionId"))
         or not stamp <= now or not stamp < deadline <= server_deadline
         or deadline - stamp > timedelta(seconds=SCANNER_OBSERVATION["publishWhenSecondsRemaining"])
+        or (marker_lead is not None and server_deadline - stamp > timedelta(seconds=marker_lead))
     ):
         raise CampaignError("primary scanner marker differs from the exact active execution")
     minimum = timedelta(seconds=SCANNER_OBSERVATION["minimumDispatchSecondsRemaining"])

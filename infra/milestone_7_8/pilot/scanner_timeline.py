@@ -13,11 +13,21 @@ from infra.milestone_7_8.pilot_cleanup import file_hash, read, write_new
 
 POLICY = {"point": "after-primary-cutoff", "maximumQueries": 1, "maximumRows": 8,
           "maximumSecondsAfterCutoff": 300, "releaseAuthority": False}
+CORRELATION_POLICY = POLICY | {"includeAccountVerdictAndCorrelationPresence": True}
 
 
-def source_query(uri_hash: str, etag_hash: str) -> str:
+def source_query(uri_hash: str, etag_hash: str, *, correlation_fields: bool = False) -> str:
     if any(not re.fullmatch(r"[0-9a-f]{64}", v) for v in (uri_hash, etag_hash)):
         raise CampaignError("scanner timeline object identity is incomplete")
+    extra = ""
+    if correlation_fields:
+        extra = (
+            ', ExactAccount=(StorageAccountName == tostring(split(tostring(split(Uri, "/")[2]), ".")[0])), '
+            'Verdict=case(ScanResultType in ("No Threat Found", "No threats found"), "clean", '
+            'ScanResultType == "Malicious", "infected", ScanResultType == "Error", "error", '
+            'ScanResultType == "Not Scanned", "not-scanned", isempty(ScanResultType), "missing", "unrecognized"), '
+            'CorrelationPresent=isnotempty(CorrelationId)'
+        )
     return (
         "StorageMalwareScanningResults\n"
         "| extend Uri = iff(isnotempty(ScannedObjectUri), ScannedObjectUri, BlobUri), "
@@ -26,15 +36,17 @@ def source_query(uri_hash: str, etag_hash: str) -> str:
         "UriHash = hash_sha256(Uri), EtagHash = hash_sha256(replace_string(Etag, '\"', ''))\n"
         f'| where ObjectHash == "{uri_hash}"\n'
         "| project TimeGenerated, IngestedAt=ingestion_time(), ScanFinishedTimeUtc, "
-        f'ObjectHash, ExactUri=(UriHash == "{uri_hash}"), ExactETag=(EtagHash == "{etag_hash}"), EtagHash\n'
+        f'ObjectHash, ExactUri=(UriHash == "{uri_hash}"), ExactETag=(EtagHash == "{etag_hash}"), EtagHash{extra}\n'
         "| order by TimeGenerated asc | take 9"
     )
 
 
 def capture(context):
     """Keep provider-reported times and matching fields separate from the worker verdict."""
-    if context.plan.get("scannerTimeline") != POLICY:
+    policy = context.plan.get("scannerTimeline")
+    if policy not in (POLICY, CORRELATION_POLICY):
         raise CampaignError("scanner timeline requires its approved scope")
+    correlation_fields = policy == CORRELATION_POLICY
     hold = context.policy.require_hold()
     folder = context.run / "scanner-timeline"
     folder.mkdir(exist_ok=False)
@@ -90,7 +102,7 @@ def capture(context):
     wrote = context.policy.clock()
     if wrote >= finish_by or (context.run / "stop-proof-intent.json").exists():
         return finish("observation-window-closed")
-    write_new(request, {"query": source_query(uri_hash, etag_hash),
+    write_new(request, {"query": source_query(uri_hash, etag_hash, correlation_fields=correlation_fields),
                         "timespan": f"{utc(requested - timedelta(minutes=5))}/{utc(wrote)}"})
     summary.update(startedAt=utc(wrote), queryRequestSha256=file_hash(request))
     try:
@@ -106,11 +118,19 @@ def capture(context):
         return finish("failed-or-partial")
     data = rows({"status": 200, "result": response})
     columns = [col["name"] for col in response["tables"][0]["columns"]]
-    if columns != ["TimeGenerated", "IngestedAt", "ScanFinishedTimeUtc", "ObjectHash", "ExactUri", "ExactETag", "EtagHash"]:
+    expected = ["TimeGenerated", "IngestedAt", "ScanFinishedTimeUtc", "ObjectHash", "ExactUri", "ExactETag", "EtagHash"]
+    if correlation_fields:
+        expected.extend(("ExactAccount", "Verdict", "CorrelationPresent"))
+    if columns != expected:
         raise CampaignError("scanner timeline response columns differ")
     if len(data) > POLICY["maximumRows"]:
         return finish("sample-truncated", returnedRows=len(data))
     for row in data:
+        if correlation_fields and (
+            type(row["ExactAccount"]) is not bool or type(row["CorrelationPresent"]) is not bool
+            or row["Verdict"] not in {"clean", "infected", "error", "not-scanned", "missing", "unrecognized"}
+        ):
+            raise CampaignError("scanner timeline returned invalid correlation fields")
         if (row["ObjectHash"] != uri_hash or type(row["ExactUri"]) is not bool or type(row["ExactETag"]) is not bool
                 or not re.fullmatch(r"[a-f0-9]{64}", row["EtagHash"]) or row["ExactETag"] != (row["EtagHash"] == etag_hash)):
             raise CampaignError("scanner timeline returned an unbound object or ETag")

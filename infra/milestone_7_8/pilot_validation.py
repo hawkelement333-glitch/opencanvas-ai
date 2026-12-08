@@ -33,6 +33,7 @@ SCANNER_OBSERVATION = {
     "publishWhenSecondsRemaining": 900,
     "minimumDispatchSecondsRemaining": 135,
 }
+SCANNER_MIDPOINT = 450
 OPERATIONS = ("query", "telemetry", "alerts", "smtp", "provider-observation")
 DELIVERY_OPERATIONS = (
     "password-reset-request",
@@ -79,6 +80,16 @@ class TransportError(ValueError):
         self.diagnostic = {"stage": stage, "code": code}
         if status is not None:
             self.diagnostic["httpStatus"] = status
+
+
+def scanner_marker_seconds_remaining(bindings: dict) -> int | None:
+    """Return the optional marker lead measured from the server's original cutoff."""
+    if "scannerObservationAfterSeconds" not in bindings:
+        return None
+    delay = bindings["scannerObservationAfterSeconds"]
+    if type(delay) is not int or delay != SCANNER_MIDPOINT:
+        raise ValueError("unrecognized primary scanner observation time")
+    return SCANNER_OBSERVATION["publishWhenSecondsRemaining"] - delay
 
 
 def digest(path: Path) -> str:

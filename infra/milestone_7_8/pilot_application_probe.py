@@ -30,6 +30,7 @@ from infra.milestone_7_8.pilot_validation import (
     admit_runtime_bindings,
     authorize,
     digest,
+    scanner_marker_seconds_remaining,
     utc,
     write_new,
 )
@@ -98,6 +99,7 @@ class Journal:
         self.observe_primary_scan = (
             operation == "core" and bindings.get("scannerObservation") == SCANNER_OBSERVATION
         )
+        self.scanner_marker_lead = scanner_marker_seconds_remaining(bindings)
         self.directory = output.with_suffix(".steps")
         self.sequence = 0
         self.header = {
@@ -352,6 +354,11 @@ class Api:
                 and state.get("objectState") == "scan_pending"
                 and SCANNER_OBSERVATION["minimumDispatchSecondsRemaining"] <= remaining
                 <= SCANNER_OBSERVATION["publishWhenSecondsRemaining"]
+                and (
+                    self.journal.scanner_marker_lead is None
+                    or utc(state["scanDeadlineAt"]) - datetime.now(UTC)
+                    <= timedelta(seconds=self.journal.scanner_marker_lead)
+                )
             ):
                 marker = {
                     "executionId": self.execution,

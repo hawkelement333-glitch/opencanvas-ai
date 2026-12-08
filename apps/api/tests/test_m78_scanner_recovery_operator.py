@@ -41,6 +41,8 @@ from opencanvas_api.services.scanner_bridge import ScannerBridgeEvidenceError
         ("documents_not_ready", "clean"),
         ("different_conflict", "conflict"),
         ("documents_not_ready", "expired"),
+        ("documents_not_ready", "midpoint-expired"),
+        ("documents_not_ready", "midpoint-clean"),
     ],
 )
 async def test_exact_quarantine_conflict_then_real_promotion_contract(
@@ -58,11 +60,13 @@ async def test_exact_quarantine_conflict_then_real_promotion_contract(
     monkeypatch.setattr(probe, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     workspace, canvas, session, document, version = (str(uuid4()) for _ in range(5))
     fixture = {"workspaceId": workspace, "canvasId": canvas}
+    midpoint = outcome.startswith("midpoint-")
+    scan_seconds = 900 if midpoint else 899
     pending = {
         "objectVersionId": version,
         "scanOutcome": None,
         "objectState": "scan_pending",
-        "scanDeadlineAt": (now + timedelta(seconds=899)).isoformat(),
+        "scanDeadlineAt": (now + timedelta(seconds=scan_seconds)).isoformat(),
     }
 
     async def handle(request):
@@ -87,7 +91,7 @@ async def test_exact_quarantine_conflict_then_real_promotion_contract(
         if path.endswith("/search"):
             return httpx.Response(409, json={"code": conflict})
         if path.endswith(session):
-            if outcome == "expired":
+            if outcome in {"expired", "midpoint-expired"}:
                 return httpx.Response(200, json=pending)
             return httpx.Response(
                 200, json=pending | {"scanOutcome": "clean", "objectState": "clean"}
@@ -113,6 +117,7 @@ async def test_exact_quarantine_conflict_then_real_promotion_contract(
             "release": "fixture",
             "deployment": "fixture",
             "scannerObservation": SCANNER_OBSERVATION,
+            **({"scannerObservationAfterSeconds": 450} if midpoint else {}),
         },
         now + timedelta(hours=1),
     )
@@ -120,30 +125,36 @@ async def test_exact_quarantine_conflict_then_real_promotion_contract(
         base_url="https://fixture.invalid", transport=httpx.MockTransport(handle)
     ) as client:
         api = probe.Api(client, journal, "execution")
-        if outcome == "clean":
-            assert (await api.clean_upload(fixture, "first"))["documentId"] == document
+        if outcome in {"clean", "midpoint-clean"}:
+            assert (await api.clean_upload(fixture, "primary" if midpoint else "first"))["documentId"] == document
             assert len((journal.directory / "scanner-polls.jsonl").read_text().splitlines()) == 2
-        elif outcome == "expired":
+            assert SCANNER_PENDING_MARKER not in capsys.readouterr().out
+        elif outcome in {"expired", "midpoint-expired"}:
             with pytest.raises(probe.ScannerDeadline) as error:
                 await api.clean_upload(fixture, "primary")
             assert error.value.upload["objectVersionId"] == version
-            assert clock[0] == 899
+            assert clock[0] == scan_seconds
             assert error.value.upload["scanDeadlineAt"] == pending["scanDeadlineAt"]
             console = capsys.readouterr().out
             assert console.count(SCANNER_PENDING_MARKER) == 1
+            plan = journal.header | ({"scannerObservationAfterSeconds": 450} if midpoint else {})
             marker = operator.pending_observation(
-                console, "execution", journal.header, now + timedelta(seconds=530),
+                console, "execution", plan, now + timedelta(seconds=530),
                 now + timedelta(hours=1),
             )
             assert marker["upload"]["objectVersionId"] == version
-            assert marker["pendingAt"] == now.isoformat()
+            assert marker["pendingAt"] == (now + timedelta(seconds=450 if midpoint else 0)).isoformat()
+            if midpoint:
+                premature = SCANNER_PENDING_MARKER + json.dumps(marker | {"pendingAt": now.isoformat()})
+                with pytest.raises(CampaignError, match="exact active execution"):
+                    operator.pending_observation(premature, "execution", plan, now, now + timedelta(hours=1))
             assert operator.pending_observation(
-                console, "execution", journal.header, now + timedelta(seconds=800),
+                console, "execution", plan, now + timedelta(seconds=800),
                 now + timedelta(hours=1),
             ) is None
             with pytest.raises(CampaignError, match="exact active execution"):
                 operator.pending_observation(
-                    console, "other-execution", journal.header, now + timedelta(seconds=530),
+                    console, "other-execution", plan, now + timedelta(seconds=530),
                     now + timedelta(hours=1),
                 )
         else:
