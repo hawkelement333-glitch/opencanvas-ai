@@ -1,6 +1,6 @@
 # Milestone 7.8 finite closure ledger
 
-**Milestone 7.8 remains incomplete as of November 29, 2026.** V8 accepted fresh native telemetry and both accounts. Its worker-grant check stopped Core before the upload. The latest live scanner source outcomes still come from the [November 24 consolidated run](#november-24-consolidated-run). That run read clean Blob tags on the exact uploaded version and returned a Log Analytics error. PostgreSQL, M78-D-001, M78-D-002 and previously accepted Blob evidence remain closed.
+**Milestone 7.8 remains incomplete after V9.** The worker verified a clean Blob for the exact uploaded version. Its in-window Log Analytics query returned zero rows and the upload stayed quarantined. V9 teardown is verified. PostgreSQL, M78-D-001, M78-D-002, accepted signups, earlier telemetry, five retention settings, 13 workbook configurations, 14 rendered charts and accepted infrastructure evidence retain their credit.
 
 The [approved private staging execution](MILESTONE_7_8_PRIVATE_STAGING_PACKAGE.md#approved-staging-execution)
 accepted the exact API liveness row, gateway acknowledgment and fresh worker
@@ -29,6 +29,23 @@ The local preparation records below preserve their historical boundary. The
 [original reconciliation](MILESTONE_7_8_REMAINING_EVIDENCE_RECONCILIATION.md)
 retains historical receipt credit. The [full-closure package](MILESTONE_7_8_FULL_CLOSURE_EXECUTION_PACKAGE.md)
 and later approved regional packages do not authorize an automatic successor.
+
+## December 7 private staging V9
+
+All V9 times in this section are UTC. The upload and proof stop occurred on December 7. Terminal teardown was verified on December 8.
+
+| Check | Observation and disposition |
+|---|---|
+| Native readiness and accounts | 499 production SignalIds validated, including 228 gateway-encoded metrics. The primary and secondary account identities were distinct. The private liveness request returned 200 and the correlated gateway returned 202. Twelve reads did not find that request’s exact API destination row. |
+| Worker and primary upload | The target-group definition GET succeeded for the actual worker assignment. Azure returned the canonical subscription-qualified role ID. The principal, workspace, single assignable scope and three actions matched. The helper update reached Succeeded and its intended settings were verified at 23:32:50. The single upload began at 23:33:21.411268. Its cutoff was 23:48:21.411268. |
+| Worker Blob read | The properties read at 23:34:09.744–23:34:10.257 matched the expected provider version and normalized ETag. The version-conditioned tag read with If-Match returned HTTP 200 at 23:34:10.301 and reported “No threats found.” |
+| Worker Log Analytics read | The independent query at 23:34:09.733–23:34:11.326 returned HTTP 200 and zero rows. No Log Analytics ETag or version could be compared. Native configuration confirmed Defender on-upload scanning and ScanResults forwarding to the worker workspace. The later API polls establish that the upload stayed quarantined. Its last in-window worker-side query outcome is unknown. |
+| Helper and dependent work | At 23:48:48.846758 native readback showed the original resource, identity, configuration and template, with zero differences. Core held. Delivery, isolated restore, capacity and editable AI remained gated. |
+| Destination stop | The post-Core sample returned 16 API and 16 worker rows. The CLI had converted both nullable integer witness columns to the string “None” in every row. At 23:50:15 the verifier stopped proof on integrity grounds. A local staging-entry replay using the retained native schema validated all 32 original IDs and rejected a modified ID. Live validation of the corrected typed query remains open. |
+| Monitoring and access | Pre-stop native histories verified 27 distinct firings across 12 rules. Database saturation, queue backlog and worker stale each had a later resolution on the same instance. Fourteen available evidence-integrity windows had zero matching source rows. The after-Core inventory was partial. The 13 remaining panel queries returned zero rows. The reader’s single workspace grant and empty group list were verified. The restricted-reader workspace query and access transition remain open. |
+| Cleanup and billing | The normal Automation job completed. Native readback confirmed the target absent at 00:20:13. The named vault was purged, temporary access and the schedule and binding were removed, all 48 counters were zero and the reusable controller remained. Teardown was verified at 00:21:38 UTC on December 8, or 6:21:38 p.m. CST on December 7. The $40.0821 forecast, $56.51 execution ceiling and $912.48 cumulative ceiling do not establish a settled charge. |
+
+The private source receipt has SHA-256 `e3eadad42a19e4a177d0e118d8084e02fd19ea57847a13d72c39728017df215e`, helper restoration `fe80b9b30a028315bb34fe053796df0647c59fac384e2eb65547fb061e73b2f2`, monitoring `2ecfee4588b1b1609ecadef2ac9660902bb8b2d4e7a6d12c95a7b163cac98ed3` and terminal cleanup `93fad148b3dfdbcccc2ac0b358c5bc35cfc0a2a6be450930611c6c8065e216c1`. The pre-stop source rows and exact query support the V9 window assessment. The ten November 24 windows retain their original indeterminate status.
 
 ## November 29 private staging V8
 

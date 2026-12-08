@@ -15,6 +15,7 @@ from infra.milestone_7_8.pilot.prepare_consolidated_staging import RUNBOOK, cost
 from infra.milestone_7_8.pilot.prepare_core_staging import CONTROLLER
 from infra.milestone_7_8.pilot.prepare_staging_successor import PARENT, RUNTIME, replace_once, write_json
 from infra.milestone_7_8.pilot.prepare_v7_release import hashes, source_and_images, validate_unsigned_approval_boundary
+from infra.milestone_7_8.pilot.scanner_timeline import POLICY as TIMELINE
 from infra.milestone_7_8.pilot.telemetry_release import bind_release, replay_retained_rows
 from infra.milestone_7_8.pilot_cleanup import file_hash, read, write_new
 from infra.milestone_7_8.pilot_validation import ROOT
@@ -37,6 +38,9 @@ V8 = Successor(scope.V8_ID, scope.V8_BOUND, scope.V7_ID, scope.V7_BOUND, scope.V
                scope.V8_CLEANUP, scope.V8_MONITORING, Decimal("799.46"), staging_exception.RELEASE_BOUND_POLICY)
 V9 = Successor(scope.V9_ID, scope.V9_BOUND, scope.V8_ID, scope.V8_BOUND, scope.V9_PREDECESSOR,
                scope.V9_CLEANUP, scope.V9_MONITORING, Decimal("855.97"), staging_exception.GROUP_SCOPED_GRANT_POLICY)
+
+V10 = Successor(scope.V10_ID, scope.V10_BOUND, scope.V9_ID, scope.V9_BOUND, scope.V10_PREDECESSOR,
+                scope.V10_CLEANUP, scope.V10_MONITORING, Decimal("912.48"), staging_exception.TYPED_DESTINATION_POLICY)
 
 GENERATOR = "infra/milestone_7_8/pilot/prepare_release_successor.py"
 BINDINGS = "infra/milestone_7_8/pilot/telemetry_release.py"
@@ -96,7 +100,10 @@ def prepare(target: Successor = V8) -> Path:
         out.mkdir()
         for name in old["files"]:
             reviewed_copy(previous, old, name, out)
-        evidence = RECEIPTS | (V7_METRICS if target == V8 else scope.V9_EVIDENCE)
+        evidence = RECEIPTS | {V8.package_id: V7_METRICS, V9.package_id: scope.V9_EVIDENCE,
+                               V10.package_id: scope.V10_EVIDENCE}[target.package_id]
+        if target == V10:
+            evidence["prior-disposition.json"] = "local-reconciliation/successor-inputs.json"
         for name, receipt in evidence.items():
             path = out / name
             path.parent.mkdir(exist_ok=True, parents=True)
@@ -107,7 +114,7 @@ def prepare(target: Successor = V8) -> Path:
         bind_release(out, tag)
         if read(out / "signing/retained-signature-verification-receipt.json") != v7_release.verify_signatures(out / "signing"):
             raise CampaignError("retained signed image subjects differ")
-        previous_receipts = read(prior / "local-reconciliation/disposition.json")["receipts"]
+        previous_receipts = read(out / "prior-disposition.json")["receipts"]
         if any(not (prior / n).resolve().is_relative_to(prior.resolve()) or file_hash(prior / n) != h
                for n, h in previous_receipts.items()):
             raise CampaignError("predecessor disposition receipt chain differs")
@@ -118,12 +125,20 @@ def prepare(target: Successor = V8) -> Path:
                 "V7 matched 13 workbook configurations and two corrected alert rules by native readback.",
                 "V7 captured 18 native firings across 12 rules, zero recovery transitions, and seven integrity windows with no underlying signal rows.",
             ]
-        else:
+        elif target == V9:
             additions = [
                 "V8 accepted 670 exact native SignalIds, including 292 gateway-encoded metrics, and two distinct account signups.",
                 "V8 matched 11 workbook configurations covering 13 open panels. The temporary reader saw portal error 401 on a workbook.",
                 "V8 observed six evidence-integrity firings, zero recovery transitions, and zero matching source rows at readiness.",
                 "V8 verified all 48 cleanup counters at zero, the named vault purge and reusable controller preservation.",
+            ]
+        else:
+            additions = [
+                "V9 validated 499 live SignalIds, including 228 gateway-encoded metrics, and admitted both accounts.",
+                "The V9 worker grant and original helper restoration passed native readback. The one upload stayed quarantined.",
+                "The worker read exact, clean Blob tags and properties. Its in-window Log Analytics request succeeded with zero rows.",
+                "V9 observed 27 distinct firings and three same-instance recoveries. Fourteen available integrity windows had zero source rows.",
+                "V9 verified the named vault purge, 48 zero residue counters and reusable controller preservation.",
             ]
         carried.update(accepted=[*carried["accepted"], *additions], latestMonitoringSha256=target.monitoring,
                        priorCleanupSha256=target.cleanup, predecessorReceipts=previous_receipts)
@@ -139,14 +154,22 @@ def prepare(target: Successor = V8) -> Path:
                 "Use the staging operator to render workbooks. Use the temporary reader for its own workspace query. "
                 "The V8 workbook blade returned 401 before any workspace control query or revocation."
             )
+        if target == V10:
+            remaining["futureEvidence"]["scanner"] = (
+                "After an unresolved primary, capture one post-cutoff operator workspace query for the same synthetic "
+                "object. Record the URI and ETag comparisons and event and ingestion times. This read cannot release the upload."
+            )
+            remaining["futureEvidence"]["destination"] = "Use the native typed response for the bounded API and worker sample."
+            remaining["scannerTimeline"] = TIMELINE
         write_json(out / "consolidated-plan.json", remaining)
         budget = costing(out, prep / "retail-current.json", remaining, previous=previous, prior_ceiling=target.prior_ceiling,
                          prior_cleanup=target.cleanup, prior_review=target.predecessor)
         write_json(out / "local-verification.json", tests)
         primary = read(out / "planned-bindings.json")
         docs = {name: file_hash(ROOT / name) for name in primary["reviewDocumentBindings"]}
+        extra = {"scannerTimeline": TIMELINE} if target == V10 else {}
         for name in ("planned-bindings.json", "index-bindings.json"):
-            update(name, **budget, sourceCommit=source, previousAttemptReserveUsd=budget["priorAttemptReserveUsd"],
+            update(name, **extra, **budget, sourceCommit=source, previousAttemptReserveUsd=budget["priorAttemptReserveUsd"],
                    reviewDocumentBindings=docs, credentialParameterFile=primary["credentialParameterFile"].replace(target.previous_id, target.package_id))
         update("destination-plan.bound.json", sourceCommit=source)
         update("manifest.json", sourceCommit=source, catalogSha256=file_hash(out / "catalog.json"),
@@ -160,7 +183,7 @@ def prepare(target: Successor = V8) -> Path:
                 f"USD {target.prior_ceiling} previously reserved, 56.51 execution, {budget['proposedCumulativeCeilingUsd']:.2f} cumulative."
             )
             write_json(out / name, schedule | {"sourceCommit": source, "supersedesScheduleSha256": file_hash(previous / name)})
-        update("successor-scope.json", sourceCommit=source, priorCleanupSha256=target.cleanup, operatorRuntime=target.bound)
+        update("successor-scope.json", **extra, sourceCommit=source, priorCleanupSha256=target.cleanup, operatorRuntime=target.bound)
         update("candidate-gate.json", sourceCommit=source)
         shutil.copyfile(ROOT / RUNBOOK, out / "EXECUTION.md")
         for path in (out / "FOUNDATION.md", *(out / "execute").glob("*.py")):
@@ -179,6 +202,8 @@ def prepare(target: Successor = V8) -> Path:
         write_json(out / "staging-exception.json", target.exception)
         write_json(out / "metric-replay/verification.json", replay_retained_rows(out))
         operators = set(old["operatorSourceBindings"]) | {GENERATOR, BINDINGS, "infra/milestone_7_8/pilot/prepare_v7_release.py"}
+        if target == V10:
+            operators.add("infra/milestone_7_8/pilot/scanner_timeline.py")
         review = old | budget | {
             "sourceCommit": source, "packageId": target.package_id, "boundRuntimeDirectory": target.bound,
             "approved": False, "status": "sealed-awaiting-separate-approval", "spendingApprovalReady": True,
@@ -196,9 +221,9 @@ def prepare(target: Successor = V8) -> Path:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "check"))
-    parser.add_argument("--version", choices=("8", "9"), default="8")
+    parser.add_argument("--version", choices=("8", "9", "10"), default="8")
     args = parser.parse_args()
-    target = V9 if args.version == "9" else V8
+    target = {"8": V8, "9": V9, "10": V10}[args.version]
     if args.action == "prepare":
         prepare(target)
     else:

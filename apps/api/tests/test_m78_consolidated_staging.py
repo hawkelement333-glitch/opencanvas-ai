@@ -246,3 +246,35 @@ def test_integrity_rows_and_native_count_have_distinct_evidence(tmp_path):
     native = json.loads(json.loads((folder / "source-rows.native.json").read_text())["stdout"])
     assert native["tables"][0]["rows"][0][7] == 0
     assert "Value" not in summary[0]
+
+
+@pytest.mark.parametrize("authority,allowed", [
+    ("management.azure.com:443", True),
+    ("management.azure.com:444", False),
+    ("elsewhere.invalid:443", False),
+])
+def test_native_alert_continuation_keeps_the_same_https_endpoint(tmp_path, authority, allowed):
+    ctx = context(tmp_path)
+    end = ctx.policy.clock()
+    save(tmp_path / "catalog.json", {"alerts": [{"id": windows.RULE, "query": "project Count"}]})
+    calls = []
+    continuation = None
+
+    def reply(_folder, label, args, **_kwargs):
+        nonlocal continuation
+        url = args[-1]
+        calls.append(label)
+        if label == "alerts-00":
+            continuation = url.replace("://management.azure.com/", f"://{authority}/") + "&ctoken=example"
+            return {"value": [], "nextLink": continuation}
+        assert url == continuation
+        return {"value": []}
+
+    ctx.call = reply
+    if allowed:
+        assert windows.read_windows(ctx, tmp_path, end, end) == {"status": "captured", "windows": []}
+        assert calls == ["alerts-00", "alerts-01"]
+    else:
+        with pytest.raises(CampaignError, match="pagination differs"):
+            windows.read_windows(ctx, tmp_path, end, end)
+        assert calls == ["alerts-00"]

@@ -934,7 +934,9 @@ def validate_destination_sample(values, plan, begin, end):
     from infra.milestone_7_8.destination_acceptance import rows, validate_signal_row
 
     if isinstance(values, dict):
-        values = rows(values)
+        # Native REST returns the tables directly. Retained envelopes also carry status.
+        response = values if "status" in values else {"status": 200, "result": values}
+        values = rows(response)
     if not isinstance(values, list) or len(values) > 32:
         raise CampaignError("bounded native destination rows required")
     observed = set()
@@ -1058,7 +1060,6 @@ def destination_readiness(context):
     release, deployment = plan["release"], plan["deployment"]
     if not all(re.fullmatch(r"[a-z0-9-]+", v) for v in (release, deployment)):
         raise CampaignError("invalid destination release binding")
-    # The Azure CLI launcher rejects control characters in arguments.
     start = utc(begin)
     projection = (METRIC_VALUE_PROJECTION if getattr(context, "plan", {}).get("requireNativeMetricReadiness")
                   else V5_METRIC_VALUE_PROJECTION)
@@ -1085,6 +1086,9 @@ def destination_readiness(context):
         path, "workspace", plan["workspaceResourceId"], "2023-09-01", cutoff=cutoff
     )
     workspace = str(uuid.UUID(workspace_body["properties"]["customerId"]))
+    # The CLI query formatter stringifies null and numeric cells used to verify SignalIds.
+    request = path / "production-rows-query.json"
+    write_new(request, {"query": query, "timespan": "PT12H"})
     worker_sample = None
     for index in range(12):
         if context.policy.clock() >= cutoff:
@@ -1095,15 +1099,10 @@ def destination_readiness(context):
                 path,
                 label,
                 (
-                    "monitor",
-                    "log-analytics",
-                    "query",
-                    "--workspace",
-                    workspace,
-                    "--analytics-query",
-                    query,
-                    "--timespan",
-                    "PT12H",
+                    "rest", "--method", "post",
+                    "--url", f"https://api.loganalytics.io/v1/workspaces/{workspace}/query",
+                    "--resource", "https://api.loganalytics.io/",
+                    "--body", "@" + str(request.resolve()),
                 ),
                 timeout=35,
                 cutoff=cutoff,
@@ -1276,6 +1275,10 @@ def operate(context, action, *, stop_reason=None):
         if status == "scanner-paused":
             if getattr(context, "plan", {}).get("scannerObservation") == SCANNER_OBSERVATION:
                 hold = context.policy.require_hold()
+                if "scannerTimeline" in context.plan:
+                    from infra.milestone_7_8.pilot import scanner_timeline
+
+                    scanner_timeline.capture(context)
                 if (
                     (context.run / "scanner-in-window/worker-read-start-intent.json").exists()
                     or hold["upload"]["suffix"] != "primary"

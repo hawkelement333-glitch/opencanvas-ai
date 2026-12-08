@@ -1,20 +1,20 @@
 # Milestone 7.8 consolidated private staging
 
-V9 requires separate approval for one isolated deployment in Canada Central with the bound Redis service in East US. It reuses the V7 API and frontend archives and their five verified detached signatures. The November 28 Scout scans found zero Critical or High findings. The staging exception binds both all-severity reports and Debian's assessment of 14 open glibc and 14 open OpenSSL advisories. It expires at verified teardown or +13h, whichever comes first. Use synthetic data and the sealed private registry and VPN route.
+V10 requires separate approval for one isolated deployment in Canada Central with the bound Redis service in East US. It reuses the V7 API and frontend archives and their five verified detached signatures. The November 28 Scout scans found zero Critical or High findings. The staging exception binds both all-severity reports and Debian's assessment of 14 open glibc and 14 open OpenSSL advisories. It expires at verified teardown or +13h, whichever comes first. Use synthetic data and the sealed private registry and VPN route.
 
-V8 accepted all 670 native SignalIds, including 292 gateway-encoded fractional metrics, and created two distinct accounts. Core stopped before helper preparation or upload. The operator rejected the subscription-qualified role definition ID returned by the target workspace assignment. V9 reads that definition at the target resource group and verifies the same principal, workspace, role GUID, assignable scope and three permitted actions. The original assignment and definition reproduce the failure and correction locally. The scanner-specific group URL still needs its first native read through this runner.
+V9 admitted both accounts, verified the scanner grant and verified the helper before and after the single upload. The worker read clean tags for the exact version and ETag. Its simultaneous Log Analytics request returned HTTP 200 and zero rows. Core stayed held. The post-Core destination verifier stopped proof after a CLI formatter changed 64 native nulls. The corrected operator reads typed Log Analytics tables. It reproduced all 32 retained SignalIds locally and rejected a changed ID. It also accepts Azure’s default HTTPS port on same-endpoint alert continuation links.
 
-V9 retains the original V7 replay of 678 rows and the V8 live receipts. Require a fresh native readiness result on this deployment. Record the liveness trace independently. A missing destination trace with an accepted native readiness gate can proceed through the sealed account and Core route.
+Carry forward the historical V7 replay, V8 results, and the V9 live observations in the closure ledger. V10 requires one fresh native readiness result before the two-account fixture. Record the one-request trace independently. While Core is held, use the eligible independent checks until an integrity stop or the sealed deadline.
 
-V8 verified teardown at 19:40:58 UTC on November 29. The private terminal receipt has SHA-256 `5c11f7adbe263658cae57f4d9f4da0f0b9ffc16eefd573a55848c64057288ba1`. Its 48 counters were zero and the reusable controller was preserved. The November 29 retail snapshot gives a $40.0821 forecast. The proposed ceilings are $56.51 for V9 and $912.48 cumulative, including $855.97 of prior authorization. Actual charges await settled billing.
+V9 verified teardown at 00:21:38 UTC December 8. The terminal receipt has SHA-256 `93fad148b3dfdbcccc2ac0b358c5bc35cfc0a2a6be450930611c6c8065e216c1`. All 48 counters were zero and the reusable controller was preserved. Current retail rates give a $40.0821 conditional forecast. The proposed ceilings are $56.51 for V10 and $968.99 cumulative, including $912.48 of prior authorization. Actual charges await settled billing.
 
 ## Start and native admission
 
 Set the package and the live runtime once from the repository root.
 
 ```powershell
-$package = ".runtime/milestone_7_8/full-closure-prerequisites/private-staging-v9"
-$bound = ".runtime/milestone_7_8/psv9"
+$package = ".runtime/milestone_7_8/full-closure-prerequisites/private-staging-v10"
+$bound = ".runtime/milestone_7_8/psv10"
 $py = ".venv/Scripts/python.exe"
 ```
 
@@ -48,6 +48,8 @@ Once the evidence job is idle and the route and cleanup guards hold, run the `tr
 For the temporary reader, use an isolated, tenant-permitted interactive browser sign-in. Verify the tenant and reader object in that session, then issue the sealed workspace control query. V8 reached a workbook blade as the reader and recorded portal error 401. The workspace query, revocation, denial and restoration still need their own receipts. The earlier device-code flow was blocked by Entra. If permitted sign-in is unavailable, record the identity-provider result, leave the access test open and continue independent work. Revoke the scoped grant only after a successful reader control query and with time to restore and verify it. Workbook render evidence requires a verifiable Azure Portal origin over the private route.
 
 Capture the underlying integrity rows again with `--point before-stop` while private access and the workspace still exist. Start sufficiently before the proof stop and honor an earlier safety stop immediately. Match signal IDs and values, event and ingestion times, release, deployment, workspace and native evaluation cutoffs. A later zero-row response, partial result or unavailable window cannot establish what the alert evaluator saw. Keep native firing and recovery separate. The historical November 24 receipt is in the sealed package as `nov24-monitoring.json`.
+
+If the single upload stays quarantined and helper restoration is verified, the Core operator makes one read-only, post-cutoff workspace observation within five minutes of the original deadline. The worker diagnostic supplies the synthetic object URI hash and normalized ETag hash. The operator records provider event and ingestion times and compares URI and ETag for up to eight same-object rows. A ninth row marks the result truncated. Keep this receipt distinct from the in-window worker verdict. It has no release authority.
 
 ## Conditional work
 

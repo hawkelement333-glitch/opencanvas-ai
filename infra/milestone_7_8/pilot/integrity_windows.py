@@ -73,7 +73,7 @@ def read_windows(context, folder, finish, cutoff):
     seen = set()
     for page in range(32):
         parsed = urlsplit(url)
-        if (parsed.scheme != "https" or parsed.netloc != "management.azure.com"
+        if (parsed.scheme != "https" or parsed.netloc not in {"management.azure.com", "management.azure.com:443"}
                 or parsed.path.casefold() != urlsplit(base).path.casefold() or url in seen):
             raise CampaignError("integrity alert history pagination differs")
         seen.add(url)

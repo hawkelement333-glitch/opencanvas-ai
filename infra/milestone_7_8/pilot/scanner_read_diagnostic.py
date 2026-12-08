@@ -255,6 +255,7 @@ async def observe(bridge, version, request, now, *, cutoff=None, clock=lambda: d
         "requestedAt": request.requested_at.isoformat(),
         "scanDeadlineAt": request.deadline_at.isoformat(),
         "evidenceCutoffAt": cutoff.isoformat(),
+        "expectedUriSha256": fingerprint(uri),
         "expectedProviderVersionSha256": fingerprint(version.provider_version_id),
         "expectedEtagSha256": fingerprint(_normalize_azure_etag(version.etag)),
         "blobProperties": properties,

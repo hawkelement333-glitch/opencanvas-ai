@@ -1021,7 +1021,8 @@ def test_destination_gate_verifies_azure_integral_float_and_still_rejects_tamper
             "productionSources": sources,
         },
     )
-    context.get = lambda *args, **kwargs: {"properties": {"customerId": str(uuid4())}}
+    workspace = str(uuid4())
+    context.get = lambda *args, **kwargs: {"properties": {"customerId": workspace}}
     native = destination_rows(
         {
             "resource": {"schema": "mobius-operational-v1"},
@@ -1050,11 +1051,21 @@ def test_destination_gate_verifies_azure_integral_float_and_still_rejects_tamper
     for row in native:
         row["TimeGenerated"] = row["TimeGenerated"].replace("+00:00", "Z")
         row["Payload"] = json.dumps(row["Payload"] | {"value": 3})
+        row.update(NativeMetricExponent=None, NativeMetricSignificand=None)
+    columns = [{"name": key, "type": "long" if key.startswith("NativeMetric") else "string"}
+               for key in native[0]]
     rows = native
     followup_unavailable = False
 
     def query(folder, label, args, **_kwargs):
-        assert args[:3] == ("monitor", "log-analytics", "query")
+        request = folder / "production-rows-query.json"
+        assert args == ("rest", "--method", "post",
+                        "--url", f"https://api.loganalytics.io/v1/workspaces/{workspace}/query",
+                        "--resource", "https://api.loganalytics.io/", "--body", "@" + str(request.resolve()))
+        body = read(request)
+        assert body["timespan"] == "PT12H"
+        assert 'Release == "r" and Deployment == "d"' in body["query"]
+        assert "top 16 by TimeGenerated" in body["query"] and "NativeMetricSignificand" in body["query"]
         for arg in args:
             _validate_argument(arg)
         if followup_unavailable and label == "production-rows-01":
@@ -1063,11 +1074,14 @@ def test_destination_gate_verifies_azure_integral_float_and_still_rejects_tamper
                 {"atUtc": clock[0].isoformat(), "status": "timed-out"},
             )
             raise operator.NativeFailure("offline read timeout")
+        table = {"name": "PrimaryResult", "columns": columns,
+                 "rows": [[row[column["name"]] for column in columns] for row in rows]}
+        response = {"tables": [table]}
         write_new(
             folder / (label + ".native.json"),
-            {"atUtc": clock[0].isoformat(), "exitCode": 0, "stdout": json.dumps(rows)},
+            {"atUtc": clock[0].isoformat(), "exitCode": 0, "stdout": json.dumps(response)},
         )
-        return rows
+        return response
 
     context.call = query
     assert operator.operate(context, "destination-readiness") == "destination-readiness-observed"
@@ -1139,6 +1153,7 @@ def test_destination_gate_verifies_azure_integral_float_and_still_rejects_tamper
             native[1] | {"Payload": json.dumps(json.loads(native[1]["Payload"]) | {"value": 4})},
         ),
         ("duplicate", native[0]),
+        ("stringified-null", native[1] | {"NativeMetricExponent": "None", "NativeMetricSignificand": "None"}),
         ("source", native[1] | {"Release": "another-release"}),
         ("late", native[1] | {"TimeGenerated": (now + timedelta(minutes=1)).isoformat()}),
         (
@@ -1154,7 +1169,7 @@ def test_destination_gate_verifies_azure_integral_float_and_still_rejects_tamper
         assert read(context.run / "stop-proof-intent.json")["reason"] == "unreconciled-operation"
         assert not (context.run / "destination-readiness/accepted.json").exists()
         assert not (context.run / "destination-readiness/unproved.json").exists()
-    assert len(cleanup) == 6
+    assert len(cleanup) == 7
     assert all(
         args[1:4] == ["-m", "infra.milestone_7_8.operator", "cleanup"]
         and str(context.bound / "operator-approval.json") in args
