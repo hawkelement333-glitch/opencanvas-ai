@@ -15,10 +15,10 @@ from infra.milestone_7_8.pilot.prepare_consolidated_staging import RUNBOOK, cost
 from infra.milestone_7_8.pilot.prepare_core_staging import CONTROLLER
 from infra.milestone_7_8.pilot.prepare_staging_successor import PARENT, RUNTIME, replace_once, write_json
 from infra.milestone_7_8.pilot.prepare_v7_release import hashes, source_and_images, validate_unsigned_approval_boundary
-from infra.milestone_7_8.pilot.scanner_timeline import POLICY as TIMELINE
+from infra.milestone_7_8.pilot.scanner_timeline import CORRELATION_POLICY, POLICY as TIMELINE
 from infra.milestone_7_8.pilot.telemetry_release import bind_release, replay_retained_rows
 from infra.milestone_7_8.pilot_cleanup import file_hash, read, write_new
-from infra.milestone_7_8.pilot_validation import ROOT
+from infra.milestone_7_8.pilot_validation import ROOT, SCANNER_MIDPOINT
 
 
 @dataclass(frozen=True)
@@ -41,6 +41,8 @@ V9 = Successor(scope.V9_ID, scope.V9_BOUND, scope.V8_ID, scope.V8_BOUND, scope.V
 
 V10 = Successor(scope.V10_ID, scope.V10_BOUND, scope.V9_ID, scope.V9_BOUND, scope.V10_PREDECESSOR,
                 scope.V10_CLEANUP, scope.V10_MONITORING, Decimal("912.48"), staging_exception.TYPED_DESTINATION_POLICY)
+V11 = Successor(scope.V11_ID, scope.V11_BOUND, scope.V10_ID, scope.V10_BOUND, scope.V11_PREDECESSOR,
+                scope.V11_CLEANUP, scope.V11_MONITORING, Decimal("968.99"), staging_exception.MIDPOINT_SCANNER_POLICY)
 
 GENERATOR = "infra/milestone_7_8/pilot/prepare_release_successor.py"
 BINDINGS = "infra/milestone_7_8/pilot/telemetry_release.py"
@@ -101,7 +103,7 @@ def prepare(target: Successor = V8) -> Path:
         for name in old["files"]:
             reviewed_copy(previous, old, name, out)
         evidence = RECEIPTS | {V8.package_id: V7_METRICS, V9.package_id: scope.V9_EVIDENCE,
-                               V10.package_id: scope.V10_EVIDENCE}[target.package_id]
+                               V10.package_id: scope.V10_EVIDENCE, V11.package_id: scope.V11_EVIDENCE}[target.package_id]
         if target == V10:
             evidence["prior-disposition.json"] = "local-reconciliation/successor-inputs.json"
         for name, receipt in evidence.items():
@@ -132,13 +134,32 @@ def prepare(target: Successor = V8) -> Path:
                 "V8 observed six evidence-integrity firings, zero recovery transitions, and zero matching source rows at readiness.",
                 "V8 verified all 48 cleanup counters at zero, the named vault purge and reusable controller preservation.",
             ]
-        else:
+        elif target == V10:
             additions = [
                 "V9 validated 499 live SignalIds, including 228 gateway-encoded metrics, and admitted both accounts.",
                 "The V9 worker grant and original helper restoration passed native readback. The one upload stayed quarantined.",
                 "The worker read exact, clean Blob tags and properties. Its in-window Log Analytics request succeeded with zero rows.",
                 "V9 observed 27 distinct firings and three same-instance recoveries. Fourteen available integrity windows had zero source rows.",
                 "V9 verified the named vault purge, 48 zero residue counters and reusable controller preservation.",
+            ]
+        else:
+            carried["historicalTeardowns"] = [carried["previousVerifiedTeardown"], carried["verifiedTeardown"]]
+            for key, receipt_path in (("previousVerifiedTeardown", previous / "prior-cleanup.json"),
+                                      ("verifiedTeardown", out / "prior-cleanup.json")):
+                cleanup = read(receipt_path)
+                carried[key] = {
+                    "atUtc": cleanup["atUtc"], "receiptSha256": file_hash(receipt_path),
+                    "controllerPreserved": cleanup["controllerPreserved"], "namedVaultPurged": cleanup["namedVaultPurged"],
+                    "zeroCounters": sum(type(value) is int and value == 0 for value in cleanup["counters"].values()),
+                    "verifiedNativeReceiptHashes": len(cleanup["receiptsSha256"]),
+                }
+            additions = [
+                "V10 validated 537 native SignalIds including 234 gateway-encoded rows, both accounts, and 32 typed destination rows.",
+                "The worker verified clean Blob tags for the exact upload version and ETag. Its in-window workspace read returned zero rows.",
+                "Native readback verified original helper restoration. One post-cutoff operator query matched URI and ETag after ingestion.",
+                "V10 observed 18 distinct alert firings and one same-instance recovery. All 14 available integrity windows had zero source rows.",
+                "The reader proved access before grant removal and after restoration. All five queries while revoked still returned HTTP 200.",
+                "V10 verified all 48 zero residue counters, its named vault purge, access removal and preservation of the reusable controller.",
             ]
         carried.update(accepted=[*carried["accepted"], *additions], latestMonitoringSha256=target.monitoring,
                        priorCleanupSha256=target.cleanup, predecessorReceipts=previous_receipts)
@@ -154,20 +175,41 @@ def prepare(target: Successor = V8) -> Path:
                 "Use the staging operator to render workbooks. Use the temporary reader for its own workspace query. "
                 "The V8 workbook blade returned 401 before any workspace control query or revocation."
             )
+        extra = {}
         if target == V10:
             remaining["futureEvidence"]["scanner"] = (
                 "After an unresolved primary, capture one post-cutoff operator workspace query for the same synthetic "
                 "object. Record the URI and ETag comparisons and event and ingestion times. This read cannot release the upload."
             )
             remaining["futureEvidence"]["destination"] = "Use the native typed response for the bounded API and worker sample."
-            remaining["scannerTimeline"] = TIMELINE
+            extra = {"scannerTimeline": TIMELINE}
+        if target == V11:
+            extra = {"scannerTimeline": CORRELATION_POLICY, "scannerObservationAfterSeconds": SCANNER_MIDPOINT}
+            remaining["priorTransportFixtureEvidenceSha256"] = remaining["currentTransportEvidenceSha256"]
+            remaining["currentTransportEvidenceSha256"] = previous_receipts["proof-transport/artifact-terminal.json"]
+            remaining["transportRehearsalSha256"] = file_hash(out / "prior-transport-publication-replay.json")
+            remaining["futureEvidence"].update(
+                scanner="If the primary is still pending halfway through its original 900 seconds, dispatch at most one "
+                        "worker-identity diagnostic with the existing 135-second dispatch guard. Preserve each timestamped "
+                        "source independently. Following a hold and verified restoration, the single post-cutoff query also "
+                        "records the account match, verdict category and correlation-ID presence. It has no release authority.",
+                transport="Reuse only the exact previously published same-run immutable artifact with verified native success. "
+                          "Capture the positive and rejection receipts and all four exact SignalIds.",
+                independentOrder="Start eligible read-only workbook, alert and infrastructure evidence while Core runs. "
+                                 "Persist each result before transport when already available. Keep the single evidence "
+                                 "job exclusive and obey proof stops across all checks.",
+                restrictedReader="The reader proved access before and after V10 grant restoration. A denial within the "
+                                 "authorized revocation interval still needs a fresh, scoped reader query.",
+                exporterOutage="Requires an admitted application operator. Hold this intervention if the sealed "
+                               "allowlist has no authorized principal.",
+            )
+        remaining.update(extra)
         write_json(out / "consolidated-plan.json", remaining)
         budget = costing(out, prep / "retail-current.json", remaining, previous=previous, prior_ceiling=target.prior_ceiling,
                          prior_cleanup=target.cleanup, prior_review=target.predecessor)
         write_json(out / "local-verification.json", tests)
         primary = read(out / "planned-bindings.json")
         docs = {name: file_hash(ROOT / name) for name in primary["reviewDocumentBindings"]}
-        extra = {"scannerTimeline": TIMELINE} if target == V10 else {}
         for name in ("planned-bindings.json", "index-bindings.json"):
             update(name, **extra, **budget, sourceCommit=source, previousAttemptReserveUsd=budget["priorAttemptReserveUsd"],
                    reviewDocumentBindings=docs, credentialParameterFile=primary["credentialParameterFile"].replace(target.previous_id, target.package_id))
@@ -179,6 +221,9 @@ def prepare(target: Successor = V8) -> Path:
                    packageSha256=file_hash(out / "manifest.json"))
         for name in ("operator-schedule.json", "timed/operator-schedule.json"):
             schedule = read(out / name)
+            if target == V11:
+                schedule["scannerHold"] = scope.V11_SCANNER_HOLD
+                schedule["acceptanceGuards"].append(remaining["futureEvidence"]["independentOrder"])
             schedule["hardGates"]["remainingCost"] = (
                 f"USD {target.prior_ceiling} previously reserved, 56.51 execution, {budget['proposedCumulativeCeilingUsd']:.2f} cumulative."
             )
@@ -202,7 +247,7 @@ def prepare(target: Successor = V8) -> Path:
         write_json(out / "staging-exception.json", target.exception)
         write_json(out / "metric-replay/verification.json", replay_retained_rows(out))
         operators = set(old["operatorSourceBindings"]) | {GENERATOR, BINDINGS, "infra/milestone_7_8/pilot/prepare_v7_release.py"}
-        if target == V10:
+        if target in (V10, V11):
             operators.add("infra/milestone_7_8/pilot/scanner_timeline.py")
         review = old | budget | {
             "sourceCommit": source, "packageId": target.package_id, "boundRuntimeDirectory": target.bound,
@@ -221,9 +266,9 @@ def prepare(target: Successor = V8) -> Path:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "check"))
-    parser.add_argument("--version", choices=("8", "9", "10"), default="8")
+    parser.add_argument("--version", choices=("8", "9", "10", "11"), default="8")
     args = parser.parse_args()
-    target = {"8": V8, "9": V9, "10": V10}[args.version]
+    target = {"8": V8, "9": V9, "10": V10, "11": V11}[args.version]
     if args.action == "prepare":
         prepare(target)
     else:

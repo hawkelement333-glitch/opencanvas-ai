@@ -212,6 +212,7 @@ def validate_review(package: Path, approval: dict) -> dict:
                 "m78-private-synthetic-staging-exception-v8": Decimal("799.46"),
                 "m78-private-synthetic-staging-exception-v9": Decimal("855.97"),
                 "m78-private-synthetic-staging-exception-v10": Decimal("912.48"),
+                "m78-private-synthetic-staging-exception-v11": Decimal("968.99"),
             }
             if exception_schema in prior_by_exception:
                 # Preserve the entire previous ceiling while the ledger is unsettled.
@@ -280,7 +281,7 @@ def validate_review(package: Path, approval: dict) -> dict:
                 if staging_exception.get("schema") in {
                     "m78-private-synthetic-staging-exception-v6", "m78-private-synthetic-staging-exception-v7",
                     "m78-private-synthetic-staging-exception-v8", "m78-private-synthetic-staging-exception-v9",
-                    "m78-private-synthetic-staging-exception-v10",
+                    "m78-private-synthetic-staging-exception-v10", "m78-private-synthetic-staging-exception-v11",
                 }:
                     from infra.milestone_7_8.pilot.consolidated import V6_OPERATOR_FILES
 
@@ -288,19 +289,21 @@ def validate_review(package: Path, approval: dict) -> dict:
                 if staging_exception.get("schema") in {
                     "m78-private-synthetic-staging-exception-v7", "m78-private-synthetic-staging-exception-v8",
                     "m78-private-synthetic-staging-exception-v9",
-                    "m78-private-synthetic-staging-exception-v10",
+                    "m78-private-synthetic-staging-exception-v10", "m78-private-synthetic-staging-exception-v11",
                 }:
                     expected_sources.add("infra/milestone_7_8/pilot/v7_release.py")
                 if staging_exception.get("schema") in {
                     "m78-private-synthetic-staging-exception-v8", "m78-private-synthetic-staging-exception-v9",
-                    "m78-private-synthetic-staging-exception-v10",
+                    "m78-private-synthetic-staging-exception-v10", "m78-private-synthetic-staging-exception-v11",
                 }:
                     expected_sources.update({
                         "infra/milestone_7_8/pilot/prepare_release_successor.py",
                         "infra/milestone_7_8/pilot/prepare_v7_release.py",
                         "infra/milestone_7_8/pilot/telemetry_release.py",
                     })
-                if staging_exception.get("schema") == "m78-private-synthetic-staging-exception-v10":
+                if staging_exception.get("schema") in {
+                    "m78-private-synthetic-staging-exception-v10", "m78-private-synthetic-staging-exception-v11",
+                }:
                     expected_sources.add("infra/milestone_7_8/pilot/scanner_timeline.py")
                 validate_staging_admission(package, review, approval)
         if (

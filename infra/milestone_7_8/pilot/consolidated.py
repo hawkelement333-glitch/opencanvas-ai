@@ -10,10 +10,44 @@ from uuid import UUID
 from infra.milestone_7_8.campaign import CampaignError
 from infra.milestone_7_8.pilot_cleanup import file_hash, read
 from infra.milestone_7_8.pilot_validation import (
-    APPLICATION_OPERATIONS, DELIVERY_OPERATIONS, INTERVENTION_OPERATIONS, SCANNER_OBSERVATION,
+    APPLICATION_OPERATIONS, DELIVERY_OPERATIONS, INTERVENTION_OPERATIONS, SCANNER_MIDPOINT, SCANNER_OBSERVATION,
 )
 
 PACKAGE_ID = "private-staging-v6"
+V11_ID = "private-staging-v11"
+V11_BOUND = ".runtime/milestone_7_8/psv11"
+V11_PREDECESSOR = "e1684f591981e3280e55e1ba2b2630ffd60b49ba0e3a23a69578c5fc99ae9c52"
+V11_CLEANUP = "e4dfc1973cba1a170472d15567b26337adaf3088779625a667722c687e444bbd"
+V11_MONITORING = "9f1238825b8ab5504b3daa798fa67c28bd20daafaf808e65864ed5960ec3bba6"
+V11_QUALIFICATION = "9db13f585d2e4b75c57c05bcb55784319ddff09a3df8a228287be8e8562c588e"
+V11_SCANNER_HOLD = SCANNER_OBSERVATION | {
+    "deadlineSeconds": 900, "scannerObservationAfterSeconds": SCANNER_MIDPOINT,
+    "publishWhenSecondsRemaining": 900 - SCANNER_MIDPOINT,
+    "retry": False, "runDuringCore": True, "prepareAndVerifyBeforeUpload": True, "postDeadlineDispatch": False,
+}
+V11_OBSERVATION_SOURCES = (
+    "infra/milestone_7_8/pilot/core_proof_operator.py",
+    "infra/milestone_7_8/pilot/scanner_timeline.py",
+    "infra/milestone_7_8/pilot_application_probe.py",
+    "infra/milestone_7_8/pilot_validation.py",
+)
+V11_EVIDENCE = {
+    "prior-native-metric-readiness.json": "native-metric-readiness/summary.json",
+    "prior-account-admission.json": "account-fixture-admission-reconciled.json",
+    "prior-native-grant.json": "worker-scanner-role-reconciliation.json",
+    "prior-scan-source-outcomes.json": "primary-source-observations.json",
+    "prior-helper-restoration.json": "helper-restoration-reconciled.json",
+    "prior-scanner-timeline.json": "scanner-timeline/summary.json",
+    "prior-destination-acceptance.json": "destination-readiness/accepted.json",
+    "prior-integrity-windows.json": "monitoring-window-reconciliation.json",
+    "prior-reader-transition.json": "portal-reader-workspace/access-transition-summary.json",
+    "prior-transport-job.json": "proof-transport/artifact-terminal.json",
+    "prior-transport-publication-replay.json": "transport-version-reuse-local.json",
+    "prior-successor-qualification.json": "local-reconciliation/remaining-execution-scope.json",
+    "prior-transport-fix.json": "local-reconciliation/transport-fix.json",
+    "prior-scanner-midpoint.json": "local-reconciliation/scanner-midpoint-replay.json",
+    "prior-scanner-query-analysis.json": "local-reconciliation/proposed-scanner-kusto-semantics.json",
+}
 V10_ID = "private-staging-v10"
 V10_BOUND = ".runtime/milestone_7_8/psv10"
 V10_PREDECESSOR = "052e59b5dd1bd9e5310809f1dad066ecebe0cb151e3d12bdeb594d62673a00c7"
@@ -90,6 +124,32 @@ V6_OPERATOR_FILES = OPERATOR_FILES | {"infra/milestone_7_8/pilot/native_metric_r
                                       "infra/milestone_7_8/destination_acceptance.py"}
 
 
+def validate_v11_evidence(package: Path, review: dict, plans: tuple[dict, ...]) -> None:
+    from infra.milestone_7_8.pilot.scanner_timeline import CORRELATION_POLICY
+
+    for plan in plans:
+        offset = plan.get("scannerObservationAfterSeconds")
+        if type(offset) is not int or offset != SCANNER_MIDPOINT or plan.get("scannerTimeline") != CORRELATION_POLICY:
+            raise CampaignError("the sealed primary observation time or post-cutoff projection differs")
+    for name in ("operator-schedule.json", "timed/operator-schedule.json"):
+        if read(package / name).get("scannerHold") != V11_SCANNER_HOLD:
+            raise CampaignError("the operator schedule differs from the primary scanner window")
+    receipts = read(package / "prior-disposition.json")["receipts"]
+    if any(name not in review["files"] or review["files"][name] != receipts.get(original)
+           for name, original in V11_EVIDENCE.items()):
+        raise CampaignError("the V10 source, restoration, access or replay evidence differs")
+    if file_hash(package / "prior-successor-qualification.json") != V11_QUALIFICATION:
+        raise CampaignError("the retained V10 qualification differs")
+    for name, digest in read(package / "prior-successor-qualification.json")["candidateSources"].items():
+        if receipts.get("local-reconciliation/" + name) != digest:
+            raise CampaignError("a retained scanner or transport rehearsal differs")
+    verification = read(package / "local-verification.json")
+    qualified = verification.get("qualifiedOperatorSources", {})
+    if set(qualified) != set(V11_OBSERVATION_SOURCES) or any(
+            digest != review["operatorSourceBindings"].get(name) for name, digest in qualified.items()):
+        raise CampaignError("the qualified scanner and transport operators differ")
+
+
 def validate_package(package: Path, review: dict) -> None:
     from infra.milestone_7_8.pilot.integrity_windows import POINTS, signal_query
     from infra.milestone_7_8.destination_acceptance import METRIC_VALUE_PROJECTION, V5_METRIC_VALUE_PROJECTION
@@ -100,6 +160,7 @@ def validate_package(package: Path, review: dict) -> None:
     index = read(package / "index-bindings.json")
     package_id = review.get("packageId")
     expected = {
+        V11_ID: (V11_ID, V11_BOUND, V11_PREDECESSOR, V11_CLEANUP),
         V10_ID: (V10_ID, V10_BOUND, V10_PREDECESSOR, V10_CLEANUP),
         V9_ID: (V9_ID, V9_BOUND, V9_PREDECESSOR, V9_CLEANUP),
         V8_ID: (V8_ID, V8_BOUND, V8_PREDECESSOR, V8_CLEANUP),
@@ -128,10 +189,11 @@ def validate_package(package: Path, review: dict) -> None:
         or review.get("modelAttemptsIncludingRetries") != 200 or review.get("embeddingTokens") != 160_000_000
     ):
         raise CampaignError("consolidated scope, accounts or Core dependencies differ")
-    if package_id in (V5_ID, PACKAGE_ID, V7_ID, V8_ID, V9_ID, V10_ID):
+    if package_id in (V5_ID, PACKAGE_ID, V7_ID, V8_ID, V9_ID, V10_ID, V11_ID):
         metric_query = package / "queries/production-signals.kql"
         current = package_id != V5_ID
-        monitoring = {V10_ID: V10_MONITORING, V9_ID: V9_MONITORING, V8_ID: V8_MONITORING, V7_ID: V7_MONITORING,
+        monitoring = {V11_ID: V11_MONITORING, V10_ID: V10_MONITORING, V9_ID: V9_MONITORING,
+                      V8_ID: V8_MONITORING, V7_ID: V7_MONITORING,
                       PACKAGE_ID: LAST_MONITORING, V5_ID: V4_MONITORING}[package_id]
         projection = METRIC_VALUE_PROJECTION if current else V5_METRIC_VALUE_PROJECTION
         if (plan.get("verifyWorkerQueryBeforeUpload") is not True or index.get("verifyWorkerQueryBeforeUpload") is not True
@@ -141,13 +203,15 @@ def validate_package(package: Path, review: dict) -> None:
                 or plan["queryFiles"].get("production-signals") != file_hash(metric_query)
                 or manifest["compiledTemplateSha256"] != file_hash(package / "compiled/pilot.json")):
             raise CampaignError("predecessor evidence, scanner template or exact metric query differs")
-        if package_id in (V7_ID, V8_ID, V9_ID, V10_ID):
+        if package_id in (V7_ID, V8_ID, V9_ID, V10_ID, V11_ID):
             validate_gateway_replay(package, metric_query, plan, index)
-            if package_id in (V8_ID, V9_ID, V10_ID):
+            if package_id in (V8_ID, V9_ID, V10_ID, V11_ID):
                 from infra.milestone_7_8.pilot.telemetry_release import validate_release, verify_replay_receipt
 
                 validate_release(package, "rc-" + read(package / "release-bindings.json")["api"]["sourceTree"][:12])
                 verify_replay_receipt(package)
+            if package_id == V11_ID:
+                validate_v11_evidence(package, review, (plan, index, scope, read(package / "consolidated-plan.json")))
             if package_id == V10_ID:
                 from infra.milestone_7_8.pilot.scanner_timeline import POLICY as timeline
 
@@ -308,7 +372,7 @@ def guard_dispatch(package: Path, arguments: list[str], inputs: dict[str, str]) 
     run = package.parent / ("run-" + file_hash(review)[:8])
     if (run / "stop-proof-intent.json").exists():
         raise CampaignError("proof has stopped")
-    if operation in {"account", "core"} and read(review).get("packageId") in (PACKAGE_ID, V7_ID, V8_ID, V9_ID, V10_ID):
+    if operation in {"account", "core"} and read(review).get("packageId") in (PACKAGE_ID, V7_ID, V8_ID, V9_ID, V10_ID, V11_ID):
         from infra.milestone_7_8.pilot.native_metric_readiness import require_accepted
 
         require_accepted(package, run)

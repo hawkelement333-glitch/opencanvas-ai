@@ -1,6 +1,6 @@
 # Milestone 7.8 finite closure ledger
 
-**Milestone 7.8 remains incomplete after V9.** The worker verified a clean Blob for the exact uploaded version. Its in-window Log Analytics query returned zero rows and the upload stayed quarantined. V9 teardown is verified. PostgreSQL, M78-D-001, M78-D-002, accepted signups, earlier telemetry, five retention settings, 13 workbook configurations, 14 rendered charts and accepted infrastructure evidence retain their credit.
+**Milestone 7.8 remains incomplete after verified V10 teardown.** The typed destination sample passed. The primary upload stayed quarantined at its original cutoff. V10 captured the time the matching scanner row entered the workspace. The normal worker's decision after ingestion remains unknown. PostgreSQL, M78-D-001, M78-D-002, accepted signups, earlier telemetry, five retention settings, 13 workbook configurations, 14 rendered charts and accepted Blob and other infrastructure evidence retain their credit.
 
 The [approved private staging execution](MILESTONE_7_8_PRIVATE_STAGING_PACKAGE.md#approved-staging-execution)
 accepted the exact API liveness row, gateway acknowledgment and fresh worker
@@ -29,6 +29,40 @@ The local preparation records below preserve their historical boundary. The
 [original reconciliation](MILESTONE_7_8_REMAINING_EVIDENCE_RECONCILIATION.md)
 retains historical receipt credit. The [full-closure package](MILESTONE_7_8_FULL_CLOSURE_EXECUTION_PACKAGE.md)
 and later approved regional packages do not authorize an automatic successor.
+
+## December 7 private staging V10
+
+All times below are UTC on December 8. V10 started at 03:09 UTC, or 9:09 p.m. CST on December 7. Its signed review SHA-256 is `e1684f591981e3280e55e1ba2b2630ffd60b49ba0e3a23a69578c5fc99ae9c52`.
+
+| Check | Observed result |
+|---|---|
+| Readiness and accounts | The native readiness check validated 537 SignalIds, including 234 gateway-encoded metrics. Both synthetic accounts were admitted. The liveness request returned 200, the correlated gateway returned 202 and a worker poll was observed. The exact V10 liveness destination row remains open. |
+| Primary upload | The worker's three scanner actions and the prepared helper passed native verification before the upload. The server recorded the request at 04:21:39.988135 with a cutoff of 04:36:39.988135. The runner dispatched one worker-identity diagnostic at 04:21:58.018529. |
+| Worker Blob | Properties at 04:22:18.586254–04:22:19.143853 matched the provider version and normalized ETag. The version-conditioned tag read ended at 04:22:19.207542 with HTTP 200 and “No threats found.” |
+| Worker Log Analytics | The independent read at 04:22:18.568449–04:22:21.900948 returned HTTP 200 and zero rows. Dual-source agreement remained unproved. The terminal Core export at 04:36:40.056188 recorded quarantine. Native readback verified the original helper identity, configuration and template with zero differences at 04:37:01.785522. |
+| Post-deadline operator read | The query ending at 04:38:08.104082 returned one row with the exact object URI and normalized ETag. Azure reported scan completion at 04:21:40.3646608 and ingestion at 04:27:00.6692937. Ingestion came 278.768 seconds after the diagnostic read finished and 579.319 seconds before cutoff. The retrospective projection omitted the account, verdict and correlation ID. The normal worker's per-object reads, correlation decision and durable result after ingestion remain open. |
+| Destination and transport | At 04:38:26 the destination verifier accepted 32 fresh API and worker rows. The transport job tried to publish bytes already verified under the account job's immutable artifact version. It failed before the fixture sent an HTTP request. The operator recorded `unreconciled-operation` and stopped proof at 04:39:29. The live storage error code was unavailable. A replay in the signed image reproduced a create-only HTTP 412. The corrected staging command reused the verified earlier version and held on missing or inconsistent publication evidence. |
+| Restricted reader | The initial reader query returned 200 with 12 rows. Azure confirmed removal of the exact grant. All five queries during the revocation window returned 200. The original assignment was verified restored at 04:21:02.796630. A fresh session returned 403 at 04:23:05.673108 and then 200 with 26 rows at 04:26:06.127346. Initial access and access after restoration were observed. Denial while revoked remains open. |
+| Alert history | Eighteen distinct firing instances were observed across database saturation, evidence integrity, storage outage, telemetry loss and worker stale. Database saturation had one same-instance recovery. Complete queries for 14 V10 integrity evaluation windows returned zero matching source rows. The ten indeterminate November 24 windows and manual integrity closure stay open. |
+| Remaining work | The transport stop preceded the remaining workbook rendering, PostgreSQL log and Blob delete reads. The exporter outage stimulus lacked an admitted operator identity. Core held delivery, isolated restore, capacity and editable AI. No additional signups or uploads were submitted. |
+
+The normal cleanup job started at 04:41:06 and failed while acquiring its token. Azure returned `Forbidden`. At 04:42:51 the target group reported 99 resources. The activity inventory showed no group deletion. The schedule and exact binding originally targeted 14:09 UTC. Temporary Entra access cleanup completed at 04:41:18. Windows confirmed the profile, split route and staging DNS policy absent at 05:26:04. Under a separate owner exception for this failed job, the operator verified the target tags and all 27 controller jobs, with zero active. Azure accepted one target-group delete at 05:26:45 and confirmed absence at 05:53:08. The named Canada Central vault was purged. The verifier recorded 48 integer zeros at 05:54:24 UTC (23:54:24 CST on December 7). The exact schedule and binding were absent and the reusable controller retained its identity. The V10 execution and its exception are closed. The forecast was $40.0821, the execution ceiling $56.51 and the cumulative ceiling $968.99. Actual charges remain unsettled.
+
+Local rehearsal tested a successor observation at the midpoint of the original 900-second window, conditional on the primary still being pending. Applied to the V10 clock, that point falls 129.319 seconds after the observed ingestion with 450 seconds left before cutoff. The candidate retrospective query also compares the storage account and reports the verdict category and presence of a correlation ID. Both the original and candidate queries passed local Kusto semantic analysis. These changes require a separately sealed deployment. They add no release authority.
+
+| Private receipt | SHA-256 |
+|---|---|
+| Worker source observations | `5780e327660f223494ff3fc6459057b69b6c00a4c751664b66c6928e96031b89` |
+| Operator scanner timeline | `a550592786b4c85a7947778641c49602831ab1506cf7ac2c478d0cb1e691b49b` |
+| Helper restoration | `303ea57ed7da425e0b1c1a44f890dc16665ced182308dfd1e9838f2fd5196349` |
+| Accepted typed destination sample | `63f781a8a679ff5adf0e8ba58b6152891248242037626b6461344f6527c1beaf` |
+| Reader access transition | `3510d5d88fe2e663d9a5cec76b9a8666314f575ddcd717e906a0d1a98fdae5dd` |
+| Alert history and evaluation windows | `f76a4dff4d66470fcec09d5643d2a360a82cd93ed6fcc1d576f7d574df073e36` |
+| Transport collision replay | `0d9421edc7abad68da70e8846a168cf3eaf28cd91d947ded4ecbd9da45979f98` |
+| Verified local reuse of V10's publication | `66d076366a9ec417301356360089375b7da30252126c657af70505a7480bc581` |
+| Failed cleanup job, target and schedule | `c199e92342981133d70a963c70e7d04e53e8e3fd86a6a32a88888f56a7c1586b` |
+| Verified teardown and 48 counters | `e4dfc1973cba1a170472d15567b26337adaf3088779625a667722c687e444bbd` |
+| Exact schedule, binding and controller readback | `983657f26875a07e000b519364c4583c0caa0663858690cacee1cf9c1b4cc0b6` |
 
 ## December 7 private staging V9
 

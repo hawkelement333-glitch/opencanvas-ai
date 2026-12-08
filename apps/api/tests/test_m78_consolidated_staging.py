@@ -28,6 +28,53 @@ def save(path, data):
     return path
 
 
+@pytest.mark.parametrize("changed", [
+    None, "primary-time", "index-time", "scope-time", "consolidated-time",
+    "post-cutoff-policy", "schedule", "timed-schedule", "prior-read", "qualification", "rehearsal", "operator-source",
+])
+def test_v11_seals_one_midpoint_observation_and_the_qualified_transport(tmp_path, monkeypatch, changed):
+    from infra.milestone_7_8.pilot.scanner_timeline import CORRELATION_POLICY, POLICY
+    from infra.milestone_7_8.pilot_validation import SCANNER_MIDPOINT
+
+    plans = tuple({"scannerObservationAfterSeconds": SCANNER_MIDPOINT, "scannerTimeline": CORRELATION_POLICY}
+                  for _ in range(4))
+    files = {name: file_hash(save(tmp_path / name, {"original": original}))
+             for name, original in consolidated.V11_EVIDENCE.items()}
+    qualification = {"candidateSources": {"transport-fix.json": files["prior-transport-fix.json"]}}
+    files["prior-successor-qualification.json"] = file_hash(save(tmp_path / "prior-successor-qualification.json", qualification))
+    receipts = {original: files[name] for name, original in consolidated.V11_EVIDENCE.items()}
+    save(tmp_path / "prior-disposition.json", {"receipts": receipts})
+    monkeypatch.setattr(consolidated, "V11_QUALIFICATION", files["prior-successor-qualification.json"])
+    sources = {name: "7" * 64 for name in consolidated.V11_OBSERVATION_SOURCES}
+    save(tmp_path / "local-verification.json", {"qualifiedOperatorSources": sources})
+    review = {"operatorSourceBindings": sources.copy(), "files": files.copy()}
+    for name in ("operator-schedule.json", "timed/operator-schedule.json"):
+        save(tmp_path / name, {"scannerHold": consolidated.V11_SCANNER_HOLD})
+
+    if changed is None:
+        consolidated.validate_v11_evidence(tmp_path, review, plans)
+        return
+    if changed.endswith("-time"):
+        index = ["primary-time", "index-time", "scope-time", "consolidated-time"].index(changed)
+        plans[index]["scannerObservationAfterSeconds"] = 0
+    elif changed == "post-cutoff-policy":
+        plans[0]["scannerTimeline"] = POLICY
+    elif changed in ("schedule", "timed-schedule"):
+        name = "operator-schedule.json" if changed == "schedule" else "timed/operator-schedule.json"
+        save(tmp_path / name, {"scannerHold": consolidated.V11_SCANNER_HOLD | {"publishWhenSecondsRemaining": 900}})
+    elif changed == "prior-read":
+        review["files"].pop("prior-scan-source-outcomes.json")
+    elif changed == "qualification":
+        save(tmp_path / "prior-successor-qualification.json", {"changed": True})
+    elif changed == "rehearsal":
+        receipts["local-reconciliation/transport-fix.json"] = review["files"]["prior-transport-fix.json"] = "0" * 64
+        save(tmp_path / "prior-disposition.json", {"receipts": receipts})
+    else:
+        review["operatorSourceBindings"]["infra/milestone_7_8/pilot/core_proof_operator.py"] = "f" * 64
+    with pytest.raises(CampaignError):
+        consolidated.validate_v11_evidence(tmp_path, review, plans)
+
+
 @pytest.mark.parametrize("case,expected", [
     ("exact", "accepted"), ("altered", "integrity-failure"), ("skipped-fraction", "integrity-failure"),
     ("no-fraction", "unproved"), ("partial", "unproved"),

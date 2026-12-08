@@ -115,10 +115,19 @@ TYPED_DESTINATION_POLICY = {
 }
 
 
+MIDPOINT_SCANNER_POLICY = {
+    **TYPED_DESTINATION_POLICY,
+    "schema": "m78-private-synthetic-staging-exception-v11",
+    "supersedesExpiredReview": consolidated.V11_PREDECESSOR,
+}
+
+
 def validate_staging_admission(package: Path, review: dict, approval: dict) -> None:
     policy_path = package / "staging-exception.json"
     policy = review.get("stagingException")
-    signed_release = policy in (SIGNED_RELEASE_POLICY, RELEASE_BOUND_POLICY, GROUP_SCOPED_GRANT_POLICY, TYPED_DESTINATION_POLICY)
+    signed_policies = (SIGNED_RELEASE_POLICY, RELEASE_BOUND_POLICY, GROUP_SCOPED_GRANT_POLICY,
+                       TYPED_DESTINATION_POLICY, MIDPOINT_SCANNER_POLICY)
+    signed_release = policy in signed_policies
     required = {
         "compiled/pilot.json",
         "staging-exception.json",
@@ -138,7 +147,7 @@ def validate_staging_admission(package: Path, review: dict, approval: dict) -> N
     }
     if (
         policy not in (POLICY, SUCCESSOR_POLICY, CORE_POLICY, CONSOLIDATED_POLICY, QUERY_REPAIR_POLICY,
-                       METRIC_READBACK_POLICY, SIGNED_RELEASE_POLICY, RELEASE_BOUND_POLICY, GROUP_SCOPED_GRANT_POLICY, TYPED_DESTINATION_POLICY)
+                       METRIC_READBACK_POLICY, *signed_policies)
         or not required <= review["files"].keys()
         or read(policy_path) != policy
         or review["files"].get(policy_path.name) != file_hash(policy_path)
@@ -168,7 +177,8 @@ def validate_staging_admission(package: Path, review: dict, approval: dict) -> N
                            consolidated.V7_ID: SIGNED_RELEASE_POLICY,
                            consolidated.V8_ID: RELEASE_BOUND_POLICY,
                            consolidated.V9_ID: GROUP_SCOPED_GRANT_POLICY,
-                           consolidated.V10_ID: TYPED_DESTINATION_POLICY}.get(review.get("packageId"))
+                           consolidated.V10_ID: TYPED_DESTINATION_POLICY,
+                           consolidated.V11_ID: MIDPOINT_SCANNER_POLICY}.get(review.get("packageId"))
         if policy != expected_policy:
             raise CampaignError("staging exception does not match this package")
         consolidated.validate_package(package, review)
