@@ -325,6 +325,43 @@ def artifact_receipt(text, expected):
     return next(iter(found.values()))
 
 
+def prior_transport_artifact(run, transport, job_name):
+    """Reconcile a prior create-only publication before staging transport bytes."""
+    result = None
+    for phase in ("proof-account", "proof-account-recovery", "proof-core", "proof-core-retry"):
+        path = run / phase
+        intent = path / "artifact-start-intent.json"
+        if not intent.is_file():
+            continue
+        packed = read(path / "transport.json")
+        if packed["artifactSha256"] != transport["artifactSha256"]:
+            continue
+
+        binding_path = path / "artifact-version-binding.json"
+        binding = read(binding_path)
+        execution = read(path / "artifact-execution.json")
+        terminal = read(path / "artifact-terminal.json")
+        console = read(path / "artifact-console.native.json")
+        if (
+            (packed["artifactName"], packed["artifactBytes"])
+            != (transport["artifactName"], transport["artifactBytes"])
+            or binding["artifactSha256"] != transport["artifactSha256"]
+            or execution["artifactSha256"] != transport["artifactSha256"]
+            or read(intent)["job"] != job_name
+            or execution["job"] != job_name
+            or not execution["execution"].startswith(job_name + "-")
+            or execution["execution"] != binding["nativeArtifactExecution"]
+            or terminal["name"] != execution["execution"]
+            or terminal["properties"]["status"] != "Succeeded"
+            or console["exitCode"] != 0
+            or artifact_receipt(console["stdout"], transport)["versionId"] != binding["versionId"]
+            or (result is not None and result["versionId"] != binding["versionId"])
+        ):
+            raise CampaignError("prior artifact publication differs; reconcile before transport")
+        result = binding | {"reusedFrom": phase, "priorVersionBindingSha256": file_hash(binding_path)}
+    return result
+
+
 def proof_disposition(payload, plan, execution, operation, native_state):
     if payload.get("executionId") != execution or payload.get("operation") != operation:
         raise CampaignError("proof export belongs to a different execution")
@@ -787,13 +824,16 @@ def dispatch_proof(context, phase, resume_path=None):
                 return execution, state
             time.sleep(min(8, context.remaining(cutoff)))
 
+    version = None
     prior = read(carry / "artifact-version-binding.json") if carry else {}
     if prior.get("artifactSha256") == transport["artifactSha256"]:
         version = prior | {
             "reusedFrom": carry.name,
             "priorReceiptSha256": file_hash(carry / "accepted.json"),
         }
-    else:
+    elif phase == "transport":
+        version = prior_transport_artifact(context.run, transport, "caj-m78p-" + prefix + "-artifact")
+    if version is None:
         artifact, state = job(
             "artifact",
             transport["artifactStagingCommand"],
